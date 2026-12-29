@@ -30,6 +30,6 @@ Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET
 
 ## Mint status images (for Muse)
 MANDATORY: Muse MUST send these in chat, real time. Never skip:
-- assets/processing.jpg when mint starts
-- assets/mint-success.jpg when mint succeeds, with the NFT image
-- assets/gula.jpg when mint fails, with error screenshot
+- assets/processing.gif when mint starts
+- assets/mint-success.gif when mint succeeds, with the NFT image
+- assets/gula.gif when mint fails, with error screenshot
