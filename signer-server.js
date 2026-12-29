@@ -13,6 +13,7 @@ http.createServer(async(req,res)=>{
   const send=o=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(o));};
   try{
    if(req.url==='/history'){send({result:history});return;}
+   if(req.url==='/solana-address'){send({address:process.env.AGENT_SOLANA_ADDRESS||''});return;}
    if(req.url==='/pending'){send({result:[...pending.values()]});return;}
    const{method,params}=JSON.parse(b);console.log(method,JSON.stringify(params).slice(0,300));
    const provider=new ethers.JsonRpcProvider(RPCS[chainId],chainId);
