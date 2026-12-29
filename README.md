@@ -20,6 +20,7 @@ Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET
 6. Transaksi: simulasi dulu pakai `node sign.js --chain ink --to 0x... --data 0x...`, kirim hanya setelah approve: tambah `--send --approved`.
 
 ## Catatan keamanan
-- Approval typed-data/personal_sign non-login butuh file approval sekali pakai.
-- Approval transaksi mengikat to/data/value, diklaim atomik.
-- Solana: connect tersedia, sign butuh approval.
+- Semua tanda tangan (personal_sign termasuk login, typed-data, Solana) dan transaksi butuh file approval sekali pakai di `/tmp/wallet-direct` (atau `WALLET_APPROVAL_DIR`), terikat persis ke permintaan, `expiresAt` maks 15 menit. Format ada di `gate.js`.
+- Approval typed-data mengikat chainId + spender (termasuk Permit2); approval tx mengikat chainId/to/data/value, fungsi bahaya (approve/permit/dll dari `contract-check.js`) butuh `allowDanger: "<selector>"`.
+- Situs browser harus masuk allowlist origin: env `AGENT_WALLET_ALLOWED_ORIGINS=https://app.example` atau file `allowed-origins.txt` di folder approval (satu origin per baris). Tanpa itu signer menolak.
+- Solana: connect + signMessage tersedia, sign butuh approval `approve-solana.json`.

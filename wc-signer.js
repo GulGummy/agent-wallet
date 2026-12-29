@@ -6,6 +6,7 @@ try{require('/home/hatch/workspace/tools/ammora/node_modules/global-agent').boot
 const fs=require('fs');
 const SignClient=require('@walletconnect/sign-client').default;
 const {ethers}=require('ethers');
+const gate=require('./gate');
 const CHAINS={'eip155:57073':'https://rpc-gel.inkonchain.com','eip155:8453':'https://mainnet.base.org','eip155:1':'https://ethereum-rpc.publicnode.com','eip155:56':'https://bsc-dataseed.bnbchain.org','eip155:763373':'https://rpc-gel-sepolia.inkonchain.com'};
 const key=fs.readFileSync(process.env.AGENT_WALLET_KEY_FILE||'./evm.key','utf8').trim();
 const baseWallet=new ethers.Wallet(key);
@@ -30,17 +31,14 @@ console.log('wallet',baseWallet.address);
    const provider=new ethers.JsonRpcProvider(CHAINS[chainId],Number(chainId.split(':')[1]));
    const wallet=baseWallet.connect(provider);
    let result;
-   if(request.method==='personal_sign'){result=await wallet.signMessage(ethers.getBytes(request.params[0]));}
-   else if(request.method==='eth_signTypedData_v4'){if(!fs.existsSync('/tmp/wallet-direct/approve-typed.json'))throw new Error('STOP typed-data butuh approval user');fs.unlinkSync('/tmp/wallet-direct/approve-typed.json');const t=JSON.parse(request.params[1]);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
+   const cid=Number(chainId.split(':')[1]);
+   if(request.method==='personal_sign'){const bytes=ethers.getBytes(request.params[0]);gate.checkSign(bytes);result=await wallet.signMessage(bytes);}
+   else if(request.method==='eth_signTypedData_v4'){const t=JSON.parse(request.params[1]);gate.checkTyped(t,cid);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
    else if(request.method==='eth_sendTransaction'){
-     const tx=request.params[0];const value=BigInt(tx.value||'0x0');
-     let ap=null;try{ap=JSON.parse(fs.readFileSync('/tmp/wallet-direct/approve.json','utf8'));}catch{}
-     const ok=ap&&ap.to.toLowerCase()===tx.to.toLowerCase()&&(ap.data||'0x')===(tx.data||'0x')&&BigInt(ap.value||0)===value;
-     if(!ok)throw new Error('STOP belum ada approval user untuk tx ini: to='+tx.to+' value='+value+' data='+(tx.data||'').slice(0,42));
-     fs.renameSync('/tmp/wallet-direct/approve.json','/tmp/wallet-direct/approve.claimed.json');await provider.call({from:wallet.address,to:tx.to,data:tx.data,value});
+     const tx=request.params[0];const {value}=gate.checkTx(tx,cid);
+     await provider.call({from:wallet.address,to:tx.to,data:tx.data,value});
      const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit:tx.gas?BigInt(tx.gas):undefined});
      console.log('tx sent',sent.hash);const rc=await sent.wait();console.log('tx status',rc.status);
-     fs.unlinkSync('/tmp/wallet-direct/approve.claimed.json');
      result=sent.hash;
    }
    else if(request.method==='wallet_requestPermissions'||request.method==='wallet_getPermissions'){result=[{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[wallet.address]}]}];}
