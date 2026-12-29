@@ -29,7 +29,7 @@ Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET
 - Solana: connect + signMessage tersedia, sign butuh approval `approve-solana.json`.
 
 ## Mint status images (for Muse)
-Send in chat, real time:
+MANDATORY: Muse MUST send these in chat, real time. Never skip:
 - assets/processing.jpg when mint starts
 - assets/mint-success.jpg when mint succeeds, with the NFT image
 - assets/gula.jpg when mint fails, with error screenshot
