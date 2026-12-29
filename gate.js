@@ -36,6 +36,7 @@
 // can bind a value exactly, but it cannot raise this policy ceiling; only
 // the operator restarting the signer with a different env value can.
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
+const validate = require('./validate');
 const DIR = process.env.WALLET_APPROVAL_DIR || path.join(os.homedir(), '.agent-wallet', 'approvals');
 // Approval dir must be private: not a symlink, owned by us, mode 0700.
 // A shared/world-readable dir would let other local users plant approvals.
@@ -134,6 +135,7 @@ function checkTyped(t, chainId, origin) {
     ' tokens=' + (f.tokens.join(',') || '-') + ' typedHash=' + digest + ' origin=' + origin;
   if (dom.chainId == null) throw new Error('STOP typed-data tanpa domain.chainId ditolak (replay lintas chain). ' + detail);
   if (!dom.verifyingContract) throw new Error('STOP typed-data tanpa verifyingContract ditolak. ' + detail);
+  validate.validateTypedTarget(t); // verifyingContract alamat non-zero, chainId bulat positif
   return need('approve-typed.json', 'typed-data. ' + detail, ap => {
     checkOrigin(ap, origin, 'typed-data');
     if (Number(ap.chainId) !== Number(dom.chainId) || Number(ap.chainId) !== Number(chainId))
@@ -188,7 +190,8 @@ function checkWcSession(url) {
 }
 // --- transaction (+ contract-check danger binding, gas cap) ---
 function checkTx(tx, chainId, origin) {
-  const value = BigInt(tx.value || '0x0');
+  const norm = validate.validateTx(tx); // target non-zero, data hex genap, deploy ditolak
+  const value = norm.value;
   checkValueCap(value); // policy ceiling first: approval cannot override it
   const gasReq = tx.gas != null ? BigInt(tx.gas) : (tx.gasLimit != null ? BigInt(tx.gasLimit) : null);
   const feeReq = tx.maxFeePerGas != null ? BigInt(tx.maxFeePerGas) : (tx.gasPrice != null ? BigInt(tx.gasPrice) : null);
@@ -197,7 +200,7 @@ function checkTx(tx, chainId, origin) {
   const ap = need('approve.json', 'tx ' + tx.to + ' value ' + value + ' origin=' + origin, a => {
     checkOrigin(a, origin, 'tx');
     if (Number(a.chainId) !== Number(chainId)) throw new Error('STOP approval tx chainId wajib & harus cocok');
-    if (!eq(a.to, tx.to) || (a.data || '0x') !== (tx.data || '0x') || BigInt(a.value || 0) !== value)
+    if (!eq(a.to, tx.to) || String(a.data || '0x').toLowerCase() !== norm.data || validate.parseUint(a.value == null ? 0 : a.value, 'value approval') !== value)
       throw new Error('STOP approval tx to/data/value tidak cocok');
     maxGas = a.maxGas != null ? BigInt(a.maxGas) : 0n;
     if (maxGas <= 0n) throw new Error('STOP approval tx wajib maxGas > 0');

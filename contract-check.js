@@ -74,6 +74,12 @@ function collect(data, depth, out, state) {
 }
 function check(tx) {
   const dangers = [], state = { calls: 0 };
+  const raw = String(tx.data || '0x');
+  if (!/^0x([0-9a-fA-F]{2})*$/.test(raw) || (raw.length > 2 && raw.length < 10)) {
+    state.undecodable = true; state.reason = 'data tx bukan hex genap / selector tidak utuh';
+    return { selector: '0x', value: '0', dangers, danger: null, block: true,
+      tooDeep: false, undecodable: true, reason: state.reason };
+  }
   const sel = collect(tx.data || '0x', 0, dangers, state);
   const value = BigInt(tx.value || 0);
   return { selector: sel, value: value.toString(), dangers,

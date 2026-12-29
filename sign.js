@@ -5,6 +5,7 @@
 // CLI flags alone (--approved/--allow-value) are NOT approval.
 const fs=require('fs');
 const gate=require('./gate');
+const validate=require('./validate');
 const {ethers}=require('ethers');
 const CHAINS={ink:{id:57073,rpc:'https://rpc-gel.inkonchain.com',sym:'ETH'},base:{id:8453,rpc:'https://mainnet.base.org',sym:'ETH'},eth:{id:1,rpc:'https://ethereum-rpc.publicnode.com',sym:'ETH'},bsc:{id:56,rpc:'https://bsc-dataseed.bnbchain.org',sym:'BNB'},inksep:{id:763373,rpc:'https://rpc-gel-sepolia.inkonchain.com',sym:'ETH'}};
 const a={};process.argv.slice(2).forEach((v,i,arr)=>{if(v.startsWith('--'))a[v.slice(2)]=arr[i+1]&&!arr[i+1].startsWith('--')?arr[i+1]:true;});
@@ -12,7 +13,10 @@ const a={};process.argv.slice(2).forEach((v,i,arr)=>{if(v.startsWith('--'))a[v.s
  const c=CHAINS[a.chain||'ink']; if(!c)throw new Error('chain?');
  const provider=new ethers.JsonRpcProvider(c.rpc,c.id);
  const wallet=new ethers.Wallet(fs.readFileSync(process.env.AGENT_WALLET_KEY_FILE||'./evm.key','utf8').trim(),provider);
- const to=a.to, data=a.data||'0x', value=ethers.parseEther(String(a.value||'0'));
+ const norm=validate.validateTx({to:a.to,data:a.data||'0x',value:ethers.parseEther(String(a.value||'0'))});
+ const to=norm.to, data=norm.data, value=norm.value;
+ const net=await provider.getNetwork(); if(Number(net.chainId)!==c.id)throw new Error('STOP RPC chain tidak cocok');
+ validate.assertContractTarget(await provider.getCode(to),data);
  console.log('wallet',wallet.address,'chain',a.chain||'ink','to',to,'value',ethers.formatEther(value),c.sym,'selector',data.slice(0,10));
  const bal=await provider.getBalance(wallet.address);
  console.log('saldo',ethers.formatEther(bal),c.sym);

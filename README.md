@@ -12,7 +12,7 @@ Agent wallet signer (not a browser extension). Purpose: mint with agent wallet, 
 Setup: `npm ci` (lockfile pins exact versions), set `AGENT_WALLET_KEY_FILE` to your key file (never commit it), run signer-server, load extension unpacked.
 
 ## Tutorial (Bahasa Indonesia)
-1. `npm install`
+1. `npm ci`
 2. Buat wallet agent baru, simpan key di file lokal (jangan commit).
 3. Jalankan signer: `AGENT_WALLET_KEY_FILE=./evm.key node signer-server.js`
 4. Chrome > Extensions > Developer mode > Load unpacked > pilih folder `extension/`.
@@ -43,3 +43,10 @@ Status images available for chat, real time:
 - Extension-only sites: use your own phone wallet; do not force agent wallet.
 - Local Chromium on Muse machine: extension works, MetaMask detected.
 - Cloud browser: extension cannot install.
+
+- CORS: preflight POST dari origin allowlist dijawab dengan Allow-Methods POST + Allow-Private-Network (dapp https ke 127.0.0.1); origin di luar allowlist tidak dapat header CORS sama sekali. POST wajib `Content-Type: application/json`.
+- Chain per origin: `wallet_switchEthereumChain` hanya mengubah chain origin itu, bukan global; tiap request memakai snapshot chain origin-nya.
+- Target tx divalidasi: `to` wajib alamat non-zero (deploy tanpa `to` ditolak), data hex genap, `from` harus wallet agent, calldata ke alamat tanpa code ditolak.
+- RPC `wallet_addEthereumChain` divalidasi: https publik saja (loopback/privat/userinfo/port non-443/query ditolak) dan RPC wajib menjawab `eth_chainId` yang cocok sebelum didaftarkan.
+- Solana keypair 64 byte diverifikasi pasangan seed/public-nya; file tidak pasangan ditolak.
+- Tes: `node test.js` (unit + integration signer dummy di localhost, tanpa jaringan luar).

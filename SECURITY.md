@@ -21,3 +21,11 @@
   0.05 native token) is rejected even with a matching approval.
 - Signer rejects request bodies over 1 MB (HTTP 413).
 - Review every signature request. Typed-data signatures can authorize token permits.
+- CORS preflight (POST + Private Network Access) is answered only for
+  allowlisted origins; POST requires application/json. Chain selection is
+  per-origin, snapshotted per request. Tx targets are validated (non-zero
+  `to`, no deployments, even hex calldata, `from` must be the agent wallet,
+  calldata to a codeless address rejected). Added RPCs must be public https
+  and prove their eth_chainId before registration. Solana keypairs are
+  verified seed/public-key pairs. `node test.js` runs unit + localhost
+  integration tests with dummy keys.

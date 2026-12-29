@@ -1,7 +1,7 @@
 // Smoke + gate tests. No network, no real key (approval files in a temp dir).
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 process.chdir(__dirname);
-for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'solana-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js', 'extension/popup.js']) new Function(fs.readFileSync(f, 'utf8'));
+for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'solana-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js', 'extension/popup.js', 'validate.js', 'integration-test.js']) new Function(fs.readFileSync(f, 'utf8'));
 const manifest = JSON.parse(fs.readFileSync('extension/manifest.json'));
 if (!(manifest.host_permissions || []).includes('http://127.0.0.1:8791/*')) throw new Error('manifest harus host_permissions signer');
 const popupHtml = fs.readFileSync('extension/popup.html', 'utf8');
@@ -185,5 +185,53 @@ fs.writeFileSync(path.join(dir, 'allowed-origins.txt'), 'https://app.example\n',
 if (!gate.originOk('https://app.example')) throw new Error('origin allowlist harus lolos');
 if (!gate.originOk(undefined)) throw new Error('tanpa origin (tool lokal) harus lolos');
 
+
+// --- validate.js: target / RPC / CORS / chain-per-origin / solana ---
+const validate = require('./validate');
+throws(() => validate.validateTx({ data: '0x6000' }), 'deploy tanpa to');
+throws(() => validate.validateTx({ to: '0x0000000000000000000000000000000000000000', data: '0x' }), 'to zero');
+throws(() => validate.validateTx({ to: VC, data: '0x123' }), 'data ganjil');
+throws(() => validate.validateTx({ to: VC, data: '0x', value: -5 }), 'value negatif');
+throws(() => validate.validateTx({ from: SPENDER, to: VC, data: '0x' }, { from: TOKEN }), 'from bukan wallet');
+if (validate.validateTx({ to: VC, data: '0xABCD', value: '0x10' }).data !== '0xabcd') throw new Error('data dinormalisasi lowercase');
+throws(() => validate.assertContractTarget('0x', '0x095ea7b3'), 'calldata ke EOA');
+validate.assertContractTarget('0x', '0x'); // transfer polos boleh
+validate.assertContractTarget('0x6000', '0x095ea7b3');
+throws(() => validate.validateTypedTarget({ domain: { chainId: 1, verifyingContract: '0x0' } }), 'verifyingContract tidak valid');
+for (const u of ['http://rpc.example', 'https://127.0.0.1', 'https://10.0.0.5', 'https://[::1]',
+  'https://[fd00::1]', 'https://localhost', 'https://node.internal', 'https://user@rpc.example',
+  'https://rpc.example:8443', 'https://rpc.example/?k=1', 'https://169.254.169.254'])
+  throws(() => validate.validateRpcUrl(u), 'rpc url ' + u);
+validate.validateRpcUrl('https://rpc.example/path');
+throws(() => validate.validateChainParams({ chainId: '8453', rpcUrls: ['https://rpc.example'] }), 'chainId desimal');
+if (validate.corsHeaders(ORIGIN, false, {}) !== null) throw new Error('CORS origin asing harus null');
+const cors = validate.corsHeaders(ORIGIN, true, { 'access-control-request-private-network': 'true' });
+if (cors['Access-Control-Allow-Origin'] !== ORIGIN || !cors['Access-Control-Allow-Methods'].includes('POST') ||
+    cors['Access-Control-Allow-Private-Network'] !== 'true') throw new Error('CORS POST/PNA header kurang');
+const store = new validate.ChainStore(57073, { 57073: 'x', 8453: 'y' });
+store.set(ORIGIN, 8453);
+if (store.get(ORIGIN) !== 8453 || store.get('https://other.example') !== 57073 || store.get(undefined) !== 57073)
+  throw new Error('chain harus per origin');
+throws(() => store.set(ORIGIN, 9999), 'chain tak dikenal');
+// solana keypair: pasangan asli lolos, public half diganti ditolak
+{
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const seed = privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32);
+  const pub = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const ok = validate.parseSolanaKeypair([...seed, ...pub]);
+  if (!ok.address || ok.address.length < 32) throw new Error('solana address turunan kosong');
+  const badPub = Buffer.from(pub); badPub[0] ^= 1;
+  throws(() => validate.parseSolanaKeypair([...seed, ...badPub]), 'solana public half tidak pasangan');
+  throws(() => validate.parseSolanaKeypair([...seed]), 'solana keypair 32 byte');
+  throws(() => validate.parseSolanaKeypair([...seed, ...pub.slice(0, 31), 999]), 'solana byte >255');
+  throws(() => validate.validateSolanaMessage([1, 2, 999]), 'solana message byte tidak valid');
+}
+// gate: deploy/zero target ditolak walau approval cocok, data case beda tetap cocok
+put('approve.json', txAp({ to: undefined, data: '0x6000', allowDanger: undefined }));
+throws(() => gate.checkTx({ data: '0x6000', value: '0x0', gas: 100000, maxFeePerGas: 1000000000 }, 57073, ORIGIN), 'gate deploy tanpa to');
+put('approve.json', txAp());
+gate.checkTx({ ...approveTx, data: approveTx.data.toUpperCase().replace('0X', '0x') }, 57073, ORIGIN);
+
 fs.rmSync(dir, { recursive: true, force: true });
+require('child_process').execFileSync(process.execPath, ['integration-test.js'], { stdio: 'inherit' });
 console.log('smoke + gate OK');
