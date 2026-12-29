@@ -14,6 +14,7 @@ http.createServer(async(req,res)=>{
   try{
    if(req.url==='/history'){send({result:history});return;}
    if(req.url==='/solana-address'){send({address:process.env.AGENT_SOLANA_ADDRESS||''});return;}
+   if(req.url==='/solana-sign'){send({error:'solana sign butuh approval user'});return;}
    if(req.url==='/pending'){send({result:[...pending.values()]});return;}
    const{method,params}=JSON.parse(b);console.log(method,JSON.stringify(params).slice(0,300));
    const provider=new ethers.JsonRpcProvider(RPCS[chainId],chainId);
@@ -24,7 +25,7 @@ http.createServer(async(req,res)=>{
    else if(method==='wallet_switchEthereumChain'){chainId=parseInt(params[0].chainId,16);if(!RPCS[chainId])throw new Error('chain tidak didukung');result=null;}
    else if(method==='wallet_addEthereumChain'){const c=params[0];const id=parseInt(c.chainId,16);if(c.rpcUrls&&c.rpcUrls[0])RPCS[id]=c.rpcUrls[0];result=null;}
    else if(method==='wallet_requestPermissions'||method==='wallet_getPermissions')result=[{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[base.address]}]}];
-   else if(method==='personal_sign')result=await wallet.signMessage(ethers.getBytes(params[0]));
+   else if(method==='personal_sign'){const m=Buffer.from(ethers.getBytes(params[0])).toString('utf8').toLowerCase();if(!/sign in|login|claim|verify/.test(m)&&!fs.existsSync('/tmp/wallet-direct/approve-sign.json'))throw new Error('STOP personal_sign butuh approval user');if(fs.existsSync('/tmp/wallet-direct/approve-sign.json'))fs.unlinkSync('/tmp/wallet-direct/approve-sign.json');result=await wallet.signMessage(ethers.getBytes(params[0]));}
    else if(method==='eth_signTypedData_v4'){if(!require('fs').existsSync('/tmp/wallet-direct/approve-typed.json'))throw new Error('STOP typed-data butuh approval user');require('fs').unlinkSync('/tmp/wallet-direct/approve-typed.json');{const t=JSON.parse(params[1]);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}}
    else if(method==='eth_sendTransaction'){
      const tx=params[0],value=BigInt(tx.value||'0x0');
