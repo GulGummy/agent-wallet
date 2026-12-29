@@ -27,3 +27,9 @@ Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET
 - WalletConnect: origin proposer (metadata, pengakuan sepihak) dikanonisasi ke origin https saja (http/kredensial/path ditolak/dibuang), wajib masuk allowlist yang sama, sesi hanya dilayani di proses yang menyetujuinya dan terikat origin itu. Tetap hanya pairing URI dari dapp yang benar-benar kamu buka.
 - Situs browser harus masuk allowlist origin: env `AGENT_WALLET_ALLOWED_ORIGINS=https://app.example` atau file `allowed-origins.txt` (0600) di folder approval (satu origin per baris). Tanpa itu signer menolak.
 - Solana: connect + signMessage tersedia, sign butuh approval `approve-solana.json`.
+
+## Mint status images (for Muse)
+Send in chat, real time:
+- assets/processing.jpg when mint starts
+- assets/mint-success.jpg when mint succeeds, with the NFT image
+- assets/gula.jpg when mint fails, with error screenshot
