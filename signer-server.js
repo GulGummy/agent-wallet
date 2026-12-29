@@ -28,7 +28,7 @@ http.createServer(async(req,res)=>{
    else if(method==='personal_sign'){const m=Buffer.from(ethers.getBytes(params[0])).toString('utf8').toLowerCase();if(!/sign in|login|claim|verify/.test(m)&&!fs.existsSync('/tmp/wallet-direct/approve-sign.json'))throw new Error('STOP personal_sign butuh approval user');if(fs.existsSync('/tmp/wallet-direct/approve-sign.json'))fs.unlinkSync('/tmp/wallet-direct/approve-sign.json');result=await wallet.signMessage(ethers.getBytes(params[0]));}
    else if(method==='eth_signTypedData_v4'){if(!require('fs').existsSync('/tmp/wallet-direct/approve-typed.json'))throw new Error('STOP typed-data butuh approval user');require('fs').unlinkSync('/tmp/wallet-direct/approve-typed.json');{const t=JSON.parse(params[1]);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}}
    else if(method==='eth_sendTransaction'){
-     const tx=params[0],value=BigInt(tx.value||'0x0');
+     const tx=params[0],value=BigInt(tx.value||'0x0');const cc=require('./contract-check').check(tx);if(cc.block&&!fs.existsSync('/tmp/wallet-direct/approve-danger.json'))throw new Error('STOP fungsi bahaya '+cc.danger+' butuh approval user');
      let ap=null;try{ap=JSON.parse(fs.readFileSync('/tmp/wallet-direct/approve.json','utf8'));}catch{}
      if(!(ap&&(!ap.chainId||ap.chainId===chainId)&&ap.to.toLowerCase()===tx.to.toLowerCase()&&(ap.data||'0x')===(tx.data||'0x')&&BigInt(ap.value||0)===value))throw new Error('STOP belum approval user: '+tx.to+' value '+value);
      fs.renameSync('/tmp/wallet-direct/approve.json','/tmp/wallet-direct/approve.claimed.json');await provider.call({from:base.address,to:tx.to,data:tx.data,value});
