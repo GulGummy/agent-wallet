@@ -1,6 +1,6 @@
 # Agent Wallet (MetaMask-like)
 
-Wallet extension + local signer for an agent-held EVM wallet. Connect/sign/mint from your own machine, no phone connect.
+Agent wallet signer (not a browser extension). Purpose: mint with agent wallet, no phone connect. for an agent-held EVM wallet. Connect/sign/mint from your own machine, no phone connect.
 
 - `extension/` injected EIP-1193/EIP-6963 provider + popup (address, history)
 - `signer-server.js` local signer on 127.0.0.1:8791. Transactions require a one-time approval file matching {origin,chainId,to,data,value,maxGas,maxFeePerGas,maxTotalFee}.
