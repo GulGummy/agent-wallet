@@ -28,10 +28,10 @@ http.createServer(async(req,res)=>{
    else if(method==='eth_sendTransaction'){
      const tx=params[0],value=BigInt(tx.value||'0x0');
      let ap=null;try{ap=JSON.parse(fs.readFileSync('/tmp/wallet-direct/approve.json','utf8'));}catch{}
-     if(!(ap&&ap.to.toLowerCase()===tx.to.toLowerCase()&&(ap.data||'0x')===(tx.data||'0x')&&BigInt(ap.value||0)===value))throw new Error('STOP belum approval user: '+tx.to+' value '+value);
-     await provider.call({from:base.address,to:tx.to,data:tx.data,value});
+     if(!(ap&&(!ap.chainId||ap.chainId===chainId)&&ap.to.toLowerCase()===tx.to.toLowerCase()&&(ap.data||'0x')===(tx.data||'0x')&&BigInt(ap.value||0)===value))throw new Error('STOP belum approval user: '+tx.to+' value '+value);
+     fs.renameSync('/tmp/wallet-direct/approve.json','/tmp/wallet-direct/approve.claimed.json');await provider.call({from:base.address,to:tx.to,data:tx.data,value});
      const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value});console.log('tx',sent.hash);
-     fs.unlinkSync('/tmp/wallet-direct/approve.json');history.unshift({time:new Date().toISOString(),chainId,to:tx.to,value:value.toString(),hash:sent.hash});result=sent.hash;
+     fs.unlinkSync('/tmp/wallet-direct/approve.claimed.json');history.unshift({time:new Date().toISOString(),chainId,to:tx.to,value:value.toString(),hash:sent.hash});result=sent.hash;
    }
    else result=await provider.send(method,params);
    send({result});

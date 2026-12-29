@@ -1,0 +1,7 @@
+evm.key
+node_modules/
+*.key
+.env
+solana-keypair.json
+wc-uri.txt
+approve*.json
