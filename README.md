@@ -10,3 +10,11 @@ Wallet extension + local signer for an agent-held EVM wallet. Connect/sign/mint 
 - `mirror.js` mirror an injected-only dapp to localhost
 
 Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET_KEY_FILE` to your key file (never commit it), run signer-server, load extension unpacked.
+
+## Tutorial (Bahasa Indonesia)
+1. `npm install`
+2. Buat wallet burner baru, simpan key di file lokal (jangan commit).
+3. Jalankan signer: `AGENT_WALLET_KEY_FILE=./evm.key node signer-server.js`
+4. Chrome > Extensions > Developer mode > Load unpacked > pilih folder `extension/`.
+5. Buka dapp, Connect Wallet > MetaMask. Sign login gratis.
+6. Transaksi: simulasi dulu pakai `node sign.js --chain ink --to 0x... --data 0x...`, kirim hanya setelah approve: tambah `--send --approved`.
