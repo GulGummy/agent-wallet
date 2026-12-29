@@ -37,10 +37,10 @@ console.log('wallet',baseWallet.address);
      let ap=null;try{ap=JSON.parse(fs.readFileSync('/tmp/wallet-direct/approve.json','utf8'));}catch{}
      const ok=ap&&ap.to.toLowerCase()===tx.to.toLowerCase()&&(ap.data||'0x')===(tx.data||'0x')&&BigInt(ap.value||0)===value;
      if(!ok)throw new Error('STOP belum ada approval user untuk tx ini: to='+tx.to+' value='+value+' data='+(tx.data||'').slice(0,42));
-     await provider.call({from:wallet.address,to:tx.to,data:tx.data,value});
+     fs.renameSync('/tmp/wallet-direct/approve.json','/tmp/wallet-direct/approve.claimed.json');await provider.call({from:wallet.address,to:tx.to,data:tx.data,value});
      const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit:tx.gas?BigInt(tx.gas):undefined});
      console.log('tx sent',sent.hash);const rc=await sent.wait();console.log('tx status',rc.status);
-     fs.unlinkSync('/tmp/wallet-direct/approve.json');
+     fs.unlinkSync('/tmp/wallet-direct/approve.claimed.json');
      result=sent.hash;
    }
    else if(request.method==='wallet_requestPermissions'||request.method==='wallet_getPermissions'){result=[{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[wallet.address]}]}];}
