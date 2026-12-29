@@ -35,7 +35,7 @@ http.createServer(async (req, res) => {
       if (req.url === '/solana-address') { send({ address: process.env.AGENT_SOLANA_ADDRESS || solanaKey().address }); return; }
       if (req.url === '/solana-sign') {
         const msg = Buffer.from(JSON.parse(b).message || []);
-        gate.checkSolana(msg);
+        gate.checkSolana(msg, origin || 'local');
         send({ signature: Array.from(crypto.sign(null, msg, solanaKey().key)) }); return;
       }
       const { method, params } = JSON.parse(b); console.log(method, JSON.stringify(params).slice(0, 300));
@@ -51,12 +51,15 @@ http.createServer(async (req, res) => {
         result = null;
       }
       else if (method === 'wallet_requestPermissions' || method === 'wallet_getPermissions') result = [{ parentCapability: 'eth_accounts', caveats: [{ type: 'restrictReturnedAccounts', value: [base.address] }] }];
-      else if (method === 'personal_sign') { const bytes = ethers.getBytes(params[0]); gate.checkSign(bytes); result = await wallet.signMessage(bytes); }
-      else if (method === 'eth_signTypedData_v4') { const t = JSON.parse(params[1]); gate.checkTyped(t, chainId); delete t.types.EIP712Domain; result = await wallet.signTypedData(t.domain, t.types, t.message); }
+      else if (method === 'personal_sign') { const bytes = ethers.getBytes(params[0]); gate.checkSign(bytes, origin || 'local'); result = await wallet.signMessage(bytes); }
+      else if (method === 'eth_signTypedData_v4') { const t = JSON.parse(params[1]); gate.checkTyped(t, chainId, origin || 'local'); delete t.types.EIP712Domain; result = await wallet.signTypedData(t.domain, t.types, t.message); }
       else if (method === 'eth_sendTransaction') {
-        const tx = params[0]; const { value } = gate.checkTx(tx, chainId);
-        await provider.call({ from: base.address, to: tx.to, data: tx.data, value });
-        const sent = await wallet.sendTransaction({ to: tx.to, data: tx.data, value }); console.log('tx', sent.hash);
+        const tx = params[0]; const value = BigInt(tx.value || '0x0');
+        await provider.call({ from: base.address, to: tx.to, data: tx.data, value }); // simulate before claiming approval
+        const est = await provider.estimateGas({ from: base.address, to: tx.to, data: tx.data, value });
+        const gasLimit = tx.gas != null ? BigInt(tx.gas) : (tx.gasLimit != null ? BigInt(tx.gasLimit) : est * 12n / 10n);
+        gate.checkTx({ ...tx, gas: gasLimit }, chainId, origin || 'local'); // enforces maxGas cap
+        const sent = await wallet.sendTransaction({ to: tx.to, data: tx.data, value, gasLimit }); console.log('tx', sent.hash);
         history.unshift({ time: new Date().toISOString(), chainId, to: tx.to, value: value.toString(), hash: sent.hash }); result = sent.hash;
       }
       else if (READONLY.has(method)) result = await provider.send(method, params);

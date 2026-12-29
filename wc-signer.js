@@ -1,9 +1,11 @@
-// "MetaMask kita" - WalletConnect signer wallet agent. Pair dari /tmp/wallet-direct/wc-uri.txt
-// Tx hanya jalan kalau ada file approval cocok: /tmp/wallet-direct/approve.json {to,data,value} dibuat setelah user approve di chat. Value default harus 0.
+// WalletConnect signer wallet agent. Pair URI dari $WALLET_APPROVAL_DIR/wc-uri.txt
+// (dihapus setelah dibaca). Sesi TIDAK auto-approve: butuh approve-wc.json
+// {origin,expiresAt} cocok dengan url proposer. Semua sign/tx lewat gate.js
+// terikat origin peer. Lihat gate.js untuk format approval.
 process.env.GLOBAL_AGENT_HTTPS_PROXY=process.env.https_proxy||process.env.HTTPS_PROXY||'';
 process.env.GLOBAL_AGENT_HTTP_PROXY=process.env.http_proxy||process.env.HTTP_PROXY||'';
 try{require('/home/hatch/workspace/tools/ammora/node_modules/global-agent').bootstrap();}catch(e){try{require('global-agent').bootstrap();}catch{}}
-const fs=require('fs');
+const fs=require('fs'),path=require('path');
 const SignClient=require('@walletconnect/sign-client').default;
 const {ethers}=require('ethers');
 const gate=require('./gate');
@@ -12,16 +14,21 @@ const key=fs.readFileSync(process.env.AGENT_WALLET_KEY_FILE||'./evm.key','utf8')
 const baseWallet=new ethers.Wallet(key);
 console.log('wallet',baseWallet.address);
 (async()=>{
- const uri=fs.readFileSync('/tmp/wallet-direct/wc-uri.txt','utf8').trim();
+ const uriPath=path.join(gate.DIR,'wc-uri.txt');
+ const uri=fs.readFileSync(uriPath,'utf8').trim(); try{fs.unlinkSync(uriPath);}catch{} // URI sekali pakai
  const client=await SignClient.init({projectId:process.env.WALLETCONNECT_PROJECT_ID||'',metadata:{name:'Gula Agent Wallet',description:'Muse-held agent wallet',url:'https://muse.ai',icons:[]}});
+ const METHODS=['personal_sign','eth_signTypedData_v4','eth_sendTransaction','eth_accounts','eth_requestAccounts','wallet_requestPermissions','wallet_getPermissions','wallet_switchEthereumChain','wallet_addEthereumChain'];
+ const EVENTS=['accountsChanged','chainChanged'];
  client.on('session_proposal',async(p)=>{
-  console.log('proposal',JSON.stringify(p.params.proposer.metadata));
+  const meta=p.params.proposer.metadata||{};
+  console.log('proposal',JSON.stringify(meta));
+  try{gate.checkWcSession(meta.url);}catch(e){await client.reject({id:p.id,reason:{code:5000,message:e.message}});console.log('rejected',e.message);return;}
   const namespaces={};
-  const add=src=>{for(const[k,ns]of Object.entries(src||{})){const chains=(ns.chains||[]).filter(c=>CHAINS[c]);if(!chains.length)continue;namespaces[k]={chains,methods:ns.methods,events:ns.events,accounts:chains.map(c=>c+':'+baseWallet.address)};}};
+  const add=src=>{for(const[k,ns]of Object.entries(src||{})){const chains=(ns.chains||[]).filter(c=>CHAINS[c]);if(!chains.length)continue;namespaces[k]={chains,methods:(ns.methods||[]).filter(m=>METHODS.includes(m)),events:(ns.events||[]).filter(e=>EVENTS.includes(e)),accounts:chains.map(c=>c+':'+baseWallet.address)};}};
   add(p.params.requiredNamespaces);add(p.params.optionalNamespaces);
   if(!Object.keys(namespaces).length){await client.reject({id:p.id,reason:{code:5100,message:'chain tidak didukung'}});console.log('rejected');return;}
   const{acknowledged}=await client.approve({id:p.id,namespaces});
-  const s=await acknowledged();console.log('SESSION APPROVED',s.topic);
+  const s=await acknowledged();console.log('SESSION APPROVED',s.topic,meta.url);
  });
  client.on('session_request',async(ev)=>{
   const{topic,params,id}=ev;const{request,chainId}=params;
@@ -32,12 +39,16 @@ console.log('wallet',baseWallet.address);
    const wallet=baseWallet.connect(provider);
    let result;
    const cid=Number(chainId.split(':')[1]);
-   if(request.method==='personal_sign'){const bytes=ethers.getBytes(request.params[0]);gate.checkSign(bytes);result=await wallet.signMessage(bytes);}
-   else if(request.method==='eth_signTypedData_v4'){const t=JSON.parse(request.params[1]);gate.checkTyped(t,cid);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
+   const origin=(client.session.get(topic).peer.metadata||{}).url;
+   if(request.method==='personal_sign'){const bytes=ethers.getBytes(request.params[0]);gate.checkSign(bytes,origin);result=await wallet.signMessage(bytes);}
+   else if(request.method==='eth_signTypedData_v4'){const t=JSON.parse(request.params[1]);gate.checkTyped(t,cid,origin);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
    else if(request.method==='eth_sendTransaction'){
-     const tx=request.params[0];const {value}=gate.checkTx(tx,cid);
+     const tx=request.params[0];const value=BigInt(tx.value||'0x0');
      await provider.call({from:wallet.address,to:tx.to,data:tx.data,value});
-     const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit:tx.gas?BigInt(tx.gas):undefined});
+     const est=await provider.estimateGas({from:wallet.address,to:tx.to,data:tx.data,value});
+     const gasLimit=tx.gas!=null?BigInt(tx.gas):(tx.gasLimit!=null?BigInt(tx.gasLimit):est*12n/10n);
+     gate.checkTx({...tx,gas:gasLimit},cid,origin); // enforces maxGas cap
+     const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit});
      console.log('tx sent',sent.hash);const rc=await sent.wait();console.log('tx status',rc.status);
      result=sent.hash;
    }

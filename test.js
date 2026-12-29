@@ -1,7 +1,7 @@
 // Smoke + gate tests. No network, no real key (approval files in a temp dir).
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 process.chdir(__dirname);
-for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js']) new Function(fs.readFileSync(f, 'utf8'));
+for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'solana-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js']) new Function(fs.readFileSync(f, 'utf8'));
 JSON.parse(fs.readFileSync('extension/manifest.json')); JSON.parse(fs.readFileSync('package.json'));
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-gate-'));
@@ -9,38 +9,83 @@ process.env.WALLET_APPROVAL_DIR = dir;
 const gate = require('./gate');
 const exp = () => Date.now() + 60000;
 const put = (n, o) => fs.writeFileSync(path.join(dir, n), JSON.stringify(o));
+const exists = n => fs.existsSync(path.join(dir, n));
 const throws = (fn, label) => { try { fn(); } catch { return; } throw new Error('harusnya ditolak: ' + label); };
+const ORIGIN = 'https://app.example';
+const SPENDER = '0x2222222222222222222222222222222222222222';
+const TOKEN = '0x5555555555555555555555555555555555555555';
+const VC = '0x1111111111111111111111111111111111111111';
 
-// typed-data: spender+chain bound, one-time
-const typed = { domain: { chainId: 57073, verifyingContract: '0x1111111111111111111111111111111111111111' }, primaryType: 'Permit', message: { spender: '0x2222222222222222222222222222222222222222' } };
-throws(() => gate.checkTyped(typed, 57073), 'typed tanpa approval');
-put('approve-typed.json', { chainId: 57073, spender: '0x3333333333333333333333333333333333333333', expiresAt: exp() });
-throws(() => gate.checkTyped(typed, 57073), 'typed spender beda');
-put('approve-typed.json', { chainId: 1, spender: typed.message.spender, expiresAt: exp() });
-throws(() => gate.checkTyped(typed, 57073), 'typed chain beda');
-put('approve-typed.json', { chainId: 57073, spender: typed.message.spender, expiresAt: exp() });
-gate.checkTyped(typed, 57073);
-throws(() => gate.checkTyped(typed, 57073), 'typed approval sekali pakai');
-// Permit2 nested spender
-const p2 = { domain: { chainId: 57073 }, primaryType: 'PermitSingle', message: { details: { spender: typed.message.spender } } };
-put('approve-typed.json', { chainId: 57073, spender: typed.message.spender, expiresAt: exp() });
-gate.checkTyped(p2, 57073);
+// typed-data: origin+chain+verifyingContract+spender+amount+token+typedHash bound, one-time
+const typed = { domain: { chainId: 57073, verifyingContract: VC }, primaryType: 'Permit', message: { spender: SPENDER, value: '1000' } };
+const typedAp = (t, extra) => ({ origin: ORIGIN, chainId: 57073, verifyingContract: t.domain.verifyingContract, spender: SPENDER, amounts: ['1000'], typedHash: gate.typedDigest(t), expiresAt: exp(), ...extra });
+throws(() => gate.checkTyped(typed, 57073, ORIGIN), 'typed tanpa approval');
+put('approve-typed.json', typedAp(typed, { spender: '0x3333333333333333333333333333333333333333' }));
+throws(() => gate.checkTyped(typed, 57073, ORIGIN), 'typed spender beda');
+if (!exists('approve-typed.json')) throw new Error('approval mismatch tidak boleh hangus');
+put('approve-typed.json', typedAp(typed, { chainId: 1 }));
+throws(() => gate.checkTyped(typed, 57073, ORIGIN), 'typed chain beda');
+put('approve-typed.json', typedAp(typed, { amounts: ['999999'] }));
+throws(() => gate.checkTyped(typed, 57073, ORIGIN), 'typed amount approval beda');
+// amount dinaikkan dapp setelah approval dibuat untuk 1000 -> typedHash+amounts menolak
+const typedBig = JSON.parse(JSON.stringify(typed)); typedBig.message.value = '999999999';
+put('approve-typed.json', typedAp(typed));
+throws(() => gate.checkTyped(typedBig, 57073, ORIGIN), 'typed amount dinaikkan');
+put('approve-typed.json', typedAp(typed, { origin: 'https://evil.example' }));
+throws(() => gate.checkTyped(typed, 57073, ORIGIN), 'typed origin beda');
+put('approve-typed.json', typedAp(typed, { verifyingContract: TOKEN }));
+throws(() => gate.checkTyped(typed, 57073, ORIGIN), 'typed verifyingContract beda');
+put('approve-typed.json', typedAp(typed));
+gate.checkTyped(typed, 57073, ORIGIN);
+throws(() => gate.checkTyped(typed, 57073, ORIGIN), 'typed approval sekali pakai');
+// tanpa domain.chainId / verifyingContract ditolak walau approval ada
+put('approve-typed.json', typedAp(typed));
+throws(() => gate.checkTyped({ domain: { verifyingContract: VC }, primaryType: 'Permit', message: typed.message }, 57073, ORIGIN), 'typed tanpa chainId domain');
+throws(() => gate.checkTyped({ domain: { chainId: 57073 }, primaryType: 'Permit', message: typed.message }, 57073, ORIGIN), 'typed tanpa verifyingContract');
+// Permit2 nested token+amount+spender
+const p2 = { domain: { chainId: 57073, verifyingContract: VC }, primaryType: 'PermitSingle', message: { details: { token: TOKEN, amount: '500', expiration: 9999999999 }, spender: SPENDER, sigDeadline: 9999999999 } };
+put('approve-typed.json', { origin: ORIGIN, chainId: 57073, verifyingContract: VC, spender: SPENDER, amounts: ['500'], tokens: [TOKEN], typedHash: gate.typedDigest(p2), expiresAt: exp() });
+gate.checkTyped(p2, 57073, ORIGIN);
+const p2tok = JSON.parse(JSON.stringify(p2)); p2tok.message.details.token = VC;
+put('approve-typed.json', { origin: ORIGIN, chainId: 57073, verifyingContract: VC, spender: SPENDER, amounts: ['500'], tokens: [TOKEN], typedHash: gate.typedDigest(p2), expiresAt: exp() });
+throws(() => gate.checkTyped(p2tok, 57073, ORIGIN), 'permit2 token diganti');
 
-// tx: chainId wajib, danger selector bound
-const approveTx = { to: '0x4444444444444444444444444444444444444444', data: '0x095ea7b3' + '00'.repeat(64), value: '0x0' };
-put('approve.json', { chainId: 57073, ...approveTx, value: 0, expiresAt: exp() });
-throws(() => gate.checkTx(approveTx, 57073), 'approve() tanpa allowDanger');
-put('approve.json', { ...approveTx, value: 0, allowDanger: '0x095ea7b3', expiresAt: exp() });
-throws(() => gate.checkTx(approveTx, 57073), 'tx tanpa chainId');
-put('approve.json', { chainId: 57073, ...approveTx, value: 0, allowDanger: '0x095ea7b3', expiresAt: exp() });
-gate.checkTx(approveTx, 57073);
+// tx: origin+chainId wajib, maxGas cap, danger selector bound
+const approveTx = { to: '0x4444444444444444444444444444444444444444', data: '0x095ea7b3' + '00'.repeat(64), value: '0x0', gas: 100000 };
+const txAp = extra => ({ origin: ORIGIN, chainId: 57073, to: approveTx.to, data: approveTx.data, value: 0, maxGas: 200000, allowDanger: '0x095ea7b3', expiresAt: exp(), ...extra });
+put('approve.json', txAp({ allowDanger: undefined }));
+throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'approve() tanpa allowDanger');
+put('approve.json', txAp({ chainId: undefined }));
+throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx tanpa chainId');
+put('approve.json', txAp({ maxGas: undefined }));
+throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx tanpa maxGas');
+put('approve.json', txAp({ maxGas: 50000 }));
+throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx gas melebihi maxGas');
+if (!exists('approve.json')) throw new Error('approval tx mismatch tidak boleh hangus');
+put('approve.json', txAp({ origin: 'https://evil.example' }));
+throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx origin beda');
+put('approve.json', txAp());
+const r = gate.checkTx(approveTx, 57073, ORIGIN);
+if (r.maxGas !== 200000n) throw new Error('maxGas harus terbaca');
+throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx approval sekali pakai');
 
-// solana: hash bound
+// WalletConnect session: no auto-approve, origin bound, one-time
+throws(() => gate.checkWcSession(ORIGIN), 'wc sesi tanpa approval');
+put('approve-wc.json', { origin: 'https://evil.example', expiresAt: exp() });
+throws(() => gate.checkWcSession(ORIGIN), 'wc sesi origin beda');
+put('approve-wc.json', { origin: ORIGIN, expiresAt: exp() });
+gate.checkWcSession(ORIGIN);
+throws(() => gate.checkWcSession(ORIGIN), 'wc approval sekali pakai');
+
+// solana: hash+origin bound
 const msg = Buffer.from('hello');
-put('approve-solana.json', { messageHash: '00', expiresAt: exp() });
-throws(() => gate.checkSolana(msg), 'solana hash beda');
-put('approve-solana.json', { messageHash: crypto.createHash('sha256').update(msg).digest('hex'), expiresAt: exp() });
-gate.checkSolana(msg);
+const solHash = crypto.createHash('sha256').update(msg).digest('hex');
+put('approve-solana.json', { origin: 'cli', messageHash: '00', expiresAt: exp() });
+throws(() => gate.checkSolana(msg, 'cli'), 'solana hash beda');
+put('approve-solana.json', { origin: ORIGIN, messageHash: solHash, expiresAt: exp() });
+throws(() => gate.checkSolana(msg, 'cli'), 'solana origin beda (approval situs untuk CLI)');
+put('approve-solana.json', { origin: 'cli', messageHash: solHash, expiresAt: exp() });
+gate.checkSolana(msg, 'cli');
 
 // origin allowlist
 if (gate.originOk('https://evil.example')) throw new Error('origin asing harus ditolak');
