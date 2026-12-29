@@ -1,0 +1,7 @@
+<!doctype html><meta charset=utf-8><title>Agent Wallet</title>
+<style>body{font-family:system-ui;width:320px;margin:0;padding:16px;background:#111;color:#eee}button{background:#f6851b;border:0;padding:8px 12px;border-radius:8px;color:#fff;cursor:pointer}pre{white-space:pre-wrap;font-size:11px}</style>
+<h3>Agent Wallet</h3><div id=addr>memuat…</div><h4>Riwayat</h4><pre id=hist>-</pre>
+<script>
+fetch('http://127.0.0.1:8791/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:'eth_accounts',params:[]})}).then(r=>r.json()).then(j=>addr.textContent=j.result[0]);
+fetch('http://127.0.0.1:8791/history',{method:'POST',body:'{}'}).then(r=>r.json()).then(j=>hist.textContent=JSON.stringify(j.result,null,1)||'-');
+</script>
