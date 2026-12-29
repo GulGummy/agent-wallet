@@ -2,7 +2,7 @@
 // Tx hanya jalan kalau ada file approval cocok: /tmp/wallet-direct/approve.json {to,data,value} dibuat setelah user approve di chat. Value default harus 0.
 process.env.GLOBAL_AGENT_HTTPS_PROXY=process.env.https_proxy||process.env.HTTPS_PROXY||'';
 process.env.GLOBAL_AGENT_HTTP_PROXY=process.env.http_proxy||process.env.HTTP_PROXY||'';
-try{require('global-agent').bootstrap();}catch(e){try{require('global-agent').bootstrap();}catch{}}
+try{require('/home/hatch/workspace/tools/ammora/node_modules/global-agent').bootstrap();}catch(e){try{require('global-agent').bootstrap();}catch{}}
 const fs=require('fs');
 const SignClient=require('@walletconnect/sign-client').default;
 const {ethers}=require('ethers');
@@ -12,7 +12,7 @@ const baseWallet=new ethers.Wallet(key);
 console.log('wallet',baseWallet.address);
 (async()=>{
  const uri=fs.readFileSync('/tmp/wallet-direct/wc-uri.txt','utf8').trim();
- const client=await SignClient.init({projectId:'ff51112e1c1ecf3d8bce842956a2b48a',metadata:{name:'Agent Wallet',description:'Muse-held agent wallet',url:'https://muse.ai',icons:[]}});
+ const client=await SignClient.init({projectId:process.env.WALLETCONNECT_PROJECT_ID||'',metadata:{name:'Gula Agent Wallet',description:'Muse-held agent wallet',url:'https://muse.ai',icons:[]}});
  client.on('session_proposal',async(p)=>{
   console.log('proposal',JSON.stringify(p.params.proposer.metadata));
   const namespaces={};
@@ -31,7 +31,7 @@ console.log('wallet',baseWallet.address);
    const wallet=baseWallet.connect(provider);
    let result;
    if(request.method==='personal_sign'){result=await wallet.signMessage(ethers.getBytes(request.params[0]));}
-   else if(request.method==='eth_signTypedData_v4'){const t=JSON.parse(request.params[1]);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
+   else if(request.method==='eth_signTypedData_v4'){if(!fs.existsSync('/tmp/wallet-direct/approve-typed.json'))throw new Error('STOP typed-data butuh approval user');fs.unlinkSync('/tmp/wallet-direct/approve-typed.json');const t=JSON.parse(request.params[1]);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
    else if(request.method==='eth_sendTransaction'){
      const tx=request.params[0];const value=BigInt(tx.value||'0x0');
      let ap=null;try{ap=JSON.parse(fs.readFileSync('/tmp/wallet-direct/approve.json','utf8'));}catch{}

@@ -24,7 +24,7 @@ http.createServer(async(req,res)=>{
    else if(method==='wallet_addEthereumChain'){const c=params[0];const id=parseInt(c.chainId,16);if(c.rpcUrls&&c.rpcUrls[0])RPCS[id]=c.rpcUrls[0];result=null;}
    else if(method==='wallet_requestPermissions'||method==='wallet_getPermissions')result=[{parentCapability:'eth_accounts',caveats:[{type:'restrictReturnedAccounts',value:[base.address]}]}];
    else if(method==='personal_sign')result=await wallet.signMessage(ethers.getBytes(params[0]));
-   else if(method==='eth_signTypedData_v4'){const t=JSON.parse(params[1]);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
+   else if(method==='eth_signTypedData_v4'){if(!require('fs').existsSync('/tmp/wallet-direct/approve-typed.json'))throw new Error('STOP typed-data butuh approval user');require('fs').unlinkSync('/tmp/wallet-direct/approve-typed.json');{const t=JSON.parse(params[1]);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}}
    else if(method==='eth_sendTransaction'){
      const tx=params[0],value=BigInt(tx.value||'0x0');
      let ap=null;try{ap=JSON.parse(fs.readFileSync('/tmp/wallet-direct/approve.json','utf8'));}catch{}
