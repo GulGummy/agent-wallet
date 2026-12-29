@@ -1,6 +1,6 @@
 // Local signer for extension. Tx gate: approve.json cocok, value default 0.
 const http=require('http'),fs=require('fs');
-const {ethers}=require('./node_modules/ethers');
+const {ethers}=require('ethers');
 const RPCS={57073:'https://rpc-gel.inkonchain.com',8453:'https://mainnet.base.org',1:'https://ethereum-rpc.publicnode.com',56:'https://bsc-dataseed.bnbchain.org',763373:'https://rpc-gel-sepolia.inkonchain.com'};
 let chainId=57073;const history=[];const pending=new Map();let seq=0;
 const key=fs.readFileSync(process.env.AGENT_WALLET_KEY_FILE||'./evm.key','utf8').trim();

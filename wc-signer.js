@@ -4,8 +4,8 @@ process.env.GLOBAL_AGENT_HTTPS_PROXY=process.env.https_proxy||process.env.HTTPS_
 process.env.GLOBAL_AGENT_HTTP_PROXY=process.env.http_proxy||process.env.HTTP_PROXY||'';
 try{require('global-agent').bootstrap();}catch(e){try{require('global-agent').bootstrap();}catch{}}
 const fs=require('fs');
-const SignClient=require('./node_modules/@walletconnect/sign-client').default;
-const {ethers}=require('./node_modules/ethers');
+const SignClient=require('@walletconnect/sign-client').default;
+const {ethers}=require('ethers');
 const CHAINS={'eip155:57073':'https://rpc-gel.inkonchain.com','eip155:8453':'https://mainnet.base.org','eip155:1':'https://ethereum-rpc.publicnode.com','eip155:56':'https://bsc-dataseed.bnbchain.org','eip155:763373':'https://rpc-gel-sepolia.inkonchain.com'};
 const key=fs.readFileSync(process.env.AGENT_WALLET_KEY_FILE||'./evm.key','utf8').trim();
 const baseWallet=new ethers.Wallet(key);

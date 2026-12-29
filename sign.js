@@ -1,7 +1,7 @@
 // MetaMask-like direct signer for agent wallet. Dry-run default.
 // Usage: node sign.js --chain ink --to 0x.. --data 0x.. [--value 0] [--send --approved]
 const fs=require('fs');
-const {ethers}=require('./node_modules/ethers');
+const {ethers}=require('ethers');
 const CHAINS={ink:{id:57073,rpc:'https://rpc-gel.inkonchain.com',sym:'ETH'},base:{id:8453,rpc:'https://mainnet.base.org',sym:'ETH'},eth:{id:1,rpc:'https://ethereum-rpc.publicnode.com',sym:'ETH'},bsc:{id:56,rpc:'https://bsc-dataseed.bnbchain.org',sym:'BNB'},inksep:{id:763373,rpc:'https://rpc-gel-sepolia.inkonchain.com',sym:'ETH'}};
 const a={};process.argv.slice(2).forEach((v,i,arr)=>{if(v.startsWith('--'))a[v.slice(2)]=arr[i+1]&&!arr[i+1].startsWith('--')?arr[i+1]:true;});
 (async()=>{
