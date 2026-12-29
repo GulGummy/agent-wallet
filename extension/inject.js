@@ -17,3 +17,7 @@
  const announce=()=>window.dispatchEvent(new CustomEvent('eip6963:announceProvider',{detail:Object.freeze({info,provider})}));
  window.addEventListener('eip6963:requestProvider',announce); announce();
 })();
+// Solana provider (Phantom-like minimal)
+window.solana={isPhantom:true,isConnected:false,publicKey:null,
+ connect:async()=>{const r=await fetch('http://127.0.0.1:8791/solana-address').then(x=>x.json());window.solana.isConnected=true;window.solana.publicKey={toString:()=>r.address};return{publicKey:window.solana.publicKey};},
+ signMessage:async(msg)=>{const r=await fetch('http://127.0.0.1:8791/solana-sign',{method:'POST',body:JSON.stringify({message:Array.from(msg)})}).then(x=>x.json());return{signature:new Uint8Array(r.signature)};}};
