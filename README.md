@@ -36,3 +36,8 @@ MANDATORY: Muse MUST send these in chat, real time. Never skip:
 - assets/processing.gif when mint starts
 - assets/mint-success.gif when mint succeeds, with the NFT image
 - assets/gula.gif when mint fails, with error screenshot
+
+## Browser limits
+- Extension cannot install in Muse cloud browser; local signer 127.0.0.1 is blocked there.
+- Main routes: WalletConnect pairing + direct contract call.
+- Extension-only sites: use your own phone wallet; do not force agent wallet.
