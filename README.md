@@ -18,3 +18,8 @@ Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET
 4. Chrome > Extensions > Developer mode > Load unpacked > pilih folder `extension/`.
 5. Buka dapp, Connect Wallet > MetaMask. Sign login gratis.
 6. Transaksi: simulasi dulu pakai `node sign.js --chain ink --to 0x... --data 0x...`, kirim hanya setelah approve: tambah `--send --approved`.
+
+## Catatan keamanan
+- Approval typed-data/personal_sign non-login butuh file approval sekali pakai.
+- Approval transaksi mengikat to/data/value, diklaim atomik.
+- Solana: connect tersedia, sign butuh approval.
