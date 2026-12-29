@@ -1,5 +1,5 @@
 # Security
-- Use a burner wallet with small balance only. Never your main wallet.
+- Use a dedicated agent wallet with small balance only. Never your main wallet.
 - Key stays in a local file, never commit/share it.
 - Signer listens on 127.0.0.1 only. Browser origins must be allowlisted
   (`AGENT_WALLET_ALLOWED_ORIGINS` or `allowed-origins.txt`); every signature

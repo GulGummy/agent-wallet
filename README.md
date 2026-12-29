@@ -13,7 +13,7 @@ Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET
 
 ## Tutorial (Bahasa Indonesia)
 1. `npm install`
-2. Buat wallet burner baru, simpan key di file lokal (jangan commit).
+2. Buat wallet agent baru, simpan key di file lokal (jangan commit).
 3. Jalankan signer: `AGENT_WALLET_KEY_FILE=./evm.key node signer-server.js`
 4. Chrome > Extensions > Developer mode > Load unpacked > pilih folder `extension/`.
 5. Masukkan origin dapp ke allowlist (lihat Catatan keamanan), buka dapp, Connect Wallet > MetaMask. Sign login butuh file approval `approve-sign.json`.
