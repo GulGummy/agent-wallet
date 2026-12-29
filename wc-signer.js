@@ -17,18 +17,19 @@ console.log('wallet',baseWallet.address);
  const uriPath=path.join(gate.DIR,'wc-uri.txt');
  const uri=gate.safeRead('wc-uri.txt').trim(); try{fs.unlinkSync(uriPath);}catch{} // URI sekali pakai, file 0600 di folder privat
  const client=await SignClient.init({projectId:process.env.WALLETCONNECT_PROJECT_ID||'',metadata:{name:'Gula Agent Wallet',description:'Muse-held agent wallet',url:'https://muse.ai',icons:[]}});
+ const approvedSessions=new Map(); // topic -> canonical origin, this process only
  const METHODS=['personal_sign','eth_signTypedData_v4','eth_sendTransaction','eth_accounts','eth_requestAccounts','wallet_requestPermissions','wallet_getPermissions','wallet_switchEthereumChain','wallet_addEthereumChain'];
  const EVENTS=['accountsChanged','chainChanged'];
  client.on('session_proposal',async(p)=>{
   const meta=p.params.proposer.metadata||{};
   console.log('proposal',JSON.stringify(meta));
-  try{gate.checkWcSession(meta.url);}catch(e){await client.reject({id:p.id,reason:{code:5000,message:e.message}});console.log('rejected',e.message);return;}
+  let wcOrigin; try{wcOrigin=gate.normalizeWcOrigin(meta.url);gate.checkWcSession(meta.url);}catch(e){await client.reject({id:p.id,reason:{code:5000,message:e.message}});console.log('rejected',e.message);return;}
   const namespaces={};
   const add=src=>{for(const[k,ns]of Object.entries(src||{})){const chains=(ns.chains||[]).filter(c=>CHAINS[c]);if(!chains.length)continue;namespaces[k]={chains,methods:(ns.methods||[]).filter(m=>METHODS.includes(m)),events:(ns.events||[]).filter(e=>EVENTS.includes(e)),accounts:chains.map(c=>c+':'+baseWallet.address)};}};
   add(p.params.requiredNamespaces);add(p.params.optionalNamespaces);
   if(!Object.keys(namespaces).length){await client.reject({id:p.id,reason:{code:5100,message:'chain tidak didukung'}});console.log('rejected');return;}
   const{acknowledged}=await client.approve({id:p.id,namespaces});
-  const s=await acknowledged();console.log('SESSION APPROVED',s.topic,meta.url);
+  const s=await acknowledged();approvedSessions.set(s.topic,wcOrigin);console.log('SESSION APPROVED',s.topic,wcOrigin);
  });
  client.on('session_request',async(ev)=>{
   const{topic,params,id}=ev;const{request,chainId}=params;
@@ -39,7 +40,12 @@ console.log('wallet',baseWallet.address);
    const wallet=baseWallet.connect(provider);
    let result;
    const cid=Number(chainId.split(':')[1]);
-   const origin=(client.session.get(topic).peer.metadata||{}).url;
+   // Only sessions approved in THIS process, bound to the origin approved
+   // at pairing. Restored/unknown topics and peer-metadata changes after
+   // pairing are rejected instead of re-trusting self-claimed metadata.
+   const origin=approvedSessions.get(topic);
+   if(!origin)throw new Error('STOP sesi WalletConnect tidak dikenal/belum disetujui di proses ini, pairing ulang');
+   if(gate.normalizeWcOrigin((client.session.get(topic).peer.metadata||{}).url)!==origin)throw new Error('STOP origin peer WalletConnect berubah dari yang disetujui');
    if(request.method==='personal_sign'){const bytes=ethers.getBytes(request.params[0]);gate.checkSign(bytes,origin);result=await wallet.signMessage(bytes);}
    else if(request.method==='eth_signTypedData_v4'){const t=JSON.parse(request.params[1]);gate.checkTyped(t,cid,origin);delete t.types.EIP712Domain;result=await wallet.signTypedData(t.domain,t.types,t.message);}
    else if(request.method==='eth_sendTransaction'){
@@ -49,8 +55,8 @@ console.log('wallet',baseWallet.address);
      const gasLimit=tx.gas!=null?BigInt(tx.gas):(tx.gasLimit!=null?BigInt(tx.gasLimit):est*12n/10n);
      const fee=await provider.getFeeData();const netFee=fee.maxFeePerGas||fee.gasPrice||0n;
      const g=gate.checkTx({...tx,gas:gasLimit,maxFeePerGas:netFee},cid,origin); // maxGas + fee caps
-     const feeFields=fee.maxFeePerGas?{maxFeePerGas:g.maxFeePerGas,maxPriorityFeePerGas:(fee.maxPriorityFeePerGas||0n)>g.maxFeePerGas?g.maxFeePerGas:(fee.maxPriorityFeePerGas||0n)}:{gasPrice:g.maxFeePerGas};
-     const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit,...feeFields});
+     const feeFields=fee.maxFeePerGas?{maxFeePerGas:g.feePerGas,maxPriorityFeePerGas:(fee.maxPriorityFeePerGas||0n)>g.feePerGas?g.feePerGas:(fee.maxPriorityFeePerGas||0n)}:{gasPrice:g.feePerGas};
+     const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit:g.gasLimit,...feeFields});
      console.log('tx sent',sent.hash);const rc=await sent.wait();console.log('tx status',rc.status);
      result=sent.hash;
    }

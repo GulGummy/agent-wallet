@@ -8,9 +8,13 @@
   amounts, tokens, full-message hash incl. type definitions; tx:
   to/data/value plus maxGas, maxFeePerGas and maxTotalFee caps, and
   allowDanger listing every dangerous selector incl. multicall-wrapped
-  ones;
+  ones (peeked 8 layers deep; deeper/undecodable batches are rejected
+  outright); tx fee is sent at min(network price, cap) after proving
+  gasLimit x cap <= maxTotalFee;
   signatures: message hash) with a 15-minute expiry. WalletConnect sessions
-  are never auto-approved. Approvals live in ~/.agent-wallet/approvals
+  are never auto-approved: proposer origin is canonicalized to https
+  origin only, must be allowlisted, and requests are served only for
+  sessions approved in the current process bound to that origin. Approvals live in ~/.agent-wallet/approvals
   (0700 dir, 0600 files, symlinks rejected). See `gate.js` for formats. This applies to the
   extension, WalletConnect, and the local CLIs (origin `cli`).
 - Review every signature request. Typed-data signatures can authorize token permits.

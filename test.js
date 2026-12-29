@@ -84,13 +84,30 @@ put('approve.json', txAp());
 const r = gate.checkTx(approveTx, 57073, ORIGIN);
 if (r.maxGas !== 200000n || r.maxFeePerGas !== 2000000000n || r.maxTotalFee !== 400000000000000n) throw new Error('cap gas/fee harus terbaca');
 throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx approval sekali pakai');
+if (r.feePerGas !== 1000000000n) throw new Error('feePerGas kirim harus min(jaringan,cap)=1gwei, bukan cap 2gwei');
+if (r.gasLimit !== 100000n || r.gasLimit * r.feePerGas > r.maxTotalFee) throw new Error('gasLimit x feePerGas kirim harus <= maxTotalFee');
+// probe audit: gas 100k, jaringan 1gwei, cap 2gwei, maxTotalFee 1.5e14.
+// Dulu lolos (cek harga jaringan) padahal kirim cap = 2e14 > cap total.
+put('approve.json', txAp({ maxTotalFee: '150000000000000' }));
+throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx total fee terburuk gas x cap melebihi maxTotalFee');
+if (!exists('approve.json')) throw new Error('approval fee mismatch tidak boleh hangus');
 
-// WalletConnect session: no auto-approve, origin bound, one-time
+// WalletConnect session: no auto-approve, canonical https origin,
+// allowlist required, approval bound, one-time
+fs.writeFileSync(path.join(dir, 'allowed-origins.txt'), ORIGIN + '\n', { mode: 0o600 });
+if (gate.normalizeWcOrigin(ORIGIN + '/swap?x=1') !== ORIGIN) throw new Error('wc origin harus kanonis (path/query dibuang)');
+throws(() => gate.normalizeWcOrigin('https://app.example@evil.example/'), 'wc userinfo trick harus ditolak');
+throws(() => gate.normalizeWcOrigin('http://app.example'), 'wc http harus ditolak');
+throws(() => gate.normalizeWcOrigin('https://user:pass@app.example'), 'wc kredensial harus ditolak');
+put('approve-wc.json', { origin: 'https://evil.example', expiresAt: exp() });
+throws(() => gate.checkWcSession('https://evil.example'), 'wc origin di luar allowlist walau approval ada');
+if (!exists('approve-wc.json')) throw new Error('approval wc non-allowlist tidak boleh hangus');
+fs.rmSync(path.join(dir, 'approve-wc.json'));
 throws(() => gate.checkWcSession(ORIGIN), 'wc sesi tanpa approval');
 put('approve-wc.json', { origin: 'https://evil.example', expiresAt: exp() });
 throws(() => gate.checkWcSession(ORIGIN), 'wc sesi origin beda');
 put('approve-wc.json', { origin: ORIGIN, expiresAt: exp() });
-gate.checkWcSession(ORIGIN);
+gate.checkWcSession(ORIGIN + '/swap'); // path dibuang, origin kanonis cocok
 throws(() => gate.checkWcSession(ORIGIN), 'wc approval sekali pakai');
 
 // solana: hash+origin bound
@@ -120,6 +137,22 @@ const innerTF = '23b872dd' + '00'.repeat(96);
 const aggData = '0x82ad56cb' + w32(32) + w32(1) + w32(32) + '44'.repeat(20).padStart(64, '0') + w32(1) + w32(96) + w32(innerTF.length / 2) + innerTF.padEnd(224, '0');
 const cc2 = require('./contract-check').check({ data: aggData, value: 0 });
 if (cc2.dangers.map(d => d.selector).join() !== '0x82ad56cb,0x23b872dd') throw new Error('aggregate3 harus temukan transferFrom: ' + JSON.stringify(cc2));
+// multicall bersarang dalam: approve di lapis 4-8 harus ketemu, >8 ditolak
+const wrapMc = inner => { const h = inner.replace(/^0x/, ''); return '0xac9650d8' + w32(32) + w32(1) + w32(32) + w32(h.length / 2) + h.padEnd(Math.ceil(h.length / 64) * 64, '0'); };
+let deep = '0x' + innerApprove;
+for (let i = 0; i < 8; i++) deep = wrapMc(deep);
+const ccDeep = require('./contract-check').check({ data: deep, value: 0 });
+if (ccDeep.tooDeep || !ccDeep.dangers.some(d => d.selector === '0x095ea7b3')) throw new Error('approve lapis 8 harus ketemu: ' + JSON.stringify(ccDeep));
+let tooDeep = deep;
+for (let i = 0; i < 4; i++) tooDeep = wrapMc(tooDeep);
+const ccToo = require('./contract-check').check({ data: tooDeep, value: 0 });
+if (!ccToo.tooDeep) throw new Error('multicall 12 lapis harus tooDeep: ' + JSON.stringify(ccToo));
+const tdTx = { to: approveTx.to, data: tooDeep, value: '0x0', gas: 100000, maxFeePerGas: 1000000000 };
+put('approve.json', { origin: ORIGIN, chainId: 57073, to: tdTx.to, data: tooDeep, value: 0, maxGas: 200000, maxFeePerGas: 2000000000, maxTotalFee: '400000000000000', allowDanger: ['0xac9650d8', '0x095ea7b3'], expiresAt: exp() });
+throws(() => gate.checkTx(tdTx, 57073, ORIGIN), 'multicall terlalu dalam walau allowDanger lengkap');
+// multicall rusak/tidak bisa didecode penuh -> ditolak, bukan dianggap aman
+const badMc = '0xac9650d8' + w32(32) + w32(1) + w32(32) + w32(9999) + innerApprove;
+if (!require('./contract-check').check({ data: badMc, value: 0 }).undecodable) throw new Error('multicall rusak harus undecodable');
 
 // folder/file approval: permission ketat, symlink ditolak
 if ((fs.statSync(dir).mode & 0o777) !== 0o700) throw new Error('folder approval harus 0700');

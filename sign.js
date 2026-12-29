@@ -28,8 +28,8 @@ const a={};process.argv.slice(2).forEach((v,i,arr)=>{if(v.startsWith('--'))a[v.s
  const gasLimit=gas*12n/10n;
  const netFee=fee.maxFeePerGas||fee.gasPrice||0n;
  const g=gate.checkTx({to,data,value,gas:gasLimit,maxFeePerGas:netFee},c.id,'cli'); // origin, chain, maxGas, fee caps, danger
- const feeFields=fee.maxFeePerGas?{maxFeePerGas:g.maxFeePerGas,maxPriorityFeePerGas:(fee.maxPriorityFeePerGas||0n)>g.maxFeePerGas?g.maxFeePerGas:(fee.maxPriorityFeePerGas||0n)}:{gasPrice:g.maxFeePerGas};
- const tx=await wallet.sendTransaction({to,data,value,gasLimit,...feeFields});
+ const feeFields=fee.maxFeePerGas?{maxFeePerGas:g.feePerGas,maxPriorityFeePerGas:(fee.maxPriorityFeePerGas||0n)>g.feePerGas?g.feePerGas:(fee.maxPriorityFeePerGas||0n)}:{gasPrice:g.feePerGas};
+ const tx=await wallet.sendTransaction({to,data,value,gasLimit:g.gasLimit,...feeFields});
  console.log('tx',tx.hash);
  const rc=await tx.wait();console.log('status',rc.status,'block',rc.blockNumber,'fee',ethers.formatEther(rc.gasUsed*rc.gasPrice),c.sym);
 })();

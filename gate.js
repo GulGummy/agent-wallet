@@ -21,7 +21,14 @@
 //   approve-sign.json   {origin,messageHash,expiresAt}  messageHash=keccak256(bytes)
 //   approve-solana.json {origin,messageHash,expiresAt}  messageHash=sha256 hex
 //   approve-wc.json     {origin,expiresAt}  WalletConnect session pairing,
-//                       origin = proposer metadata url. No auto-approve.
+//                       origin = canonical https origin of proposer metadata
+//                       url (path/query/userinfo stripped, http rejected) AND
+//                       must be in the origin allowlist. No auto-approve.
+//                       Metadata is self-claimed: only pair URIs from a dapp
+//                       you actually opened; allowlist+approval+canonical
+//                       origin stop spelling/userinfo tricks and approval
+//                       consumption by a different origin, not impersonation
+//                       of an allowlisted origin by a URI you paste yourself.
 // Origin values: browser Origin header, WalletConnect peer url, 'cli' for
 // the local CLIs, 'local' for local tools without an Origin header.
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
@@ -152,7 +159,21 @@ function checkSolana(msgBuf, origin) {
   });
 }
 // --- WalletConnect session pairing (never auto-approve) ---
-function checkWcSession(origin) {
+// Proposer/peer metadata url is self-claimed, so canonicalize it hard:
+// https only, no credentials, origin only (no path/query/fragment).
+// Any userinfo ('https://trusted.example@evil.example') is rejected
+// outright, so it cannot consume a trusted.example approval/allowlist.
+function normalizeWcOrigin(url) {
+  let u;
+  try { u = new URL(String(url || '')); } catch { throw new Error('STOP origin WalletConnect tidak valid: ' + url); }
+  if (u.protocol !== 'https:' || u.username || u.password || !u.hostname)
+    throw new Error('STOP origin WalletConnect harus https tanpa kredensial: ' + url);
+  return u.origin;
+}
+function checkWcSession(url) {
+  const origin = normalizeWcOrigin(url);
+  if (!allowedOrigins().has(origin))
+    throw new Error('STOP origin WalletConnect tidak di allowlist: ' + origin + ' (tambah ke allowed-origins.txt dulu)');
   return need('approve-wc.json', 'sesi WalletConnect origin=' + origin, ap => checkOrigin(ap, origin, 'sesi WalletConnect'));
 }
 // --- transaction (+ contract-check danger binding, gas cap) ---
@@ -175,12 +196,20 @@ function checkTx(tx, chainId, origin) {
     maxTotalFee = a.maxTotalFee != null ? BigInt(a.maxTotalFee) : 0n;
     if (maxFeePerGas <= 0n || maxTotalFee <= 0n)
       throw new Error('STOP approval tx wajib maxFeePerGas + maxTotalFee > 0 (cap harga & total fee, wei)');
-    if (feeReq == null) throw new Error('STOP harga gas jaringan tidak diketahui, fee tidak bisa dicek terhadap cap');
+    if (feeReq == null || feeReq <= 0n) throw new Error('STOP harga gas jaringan tidak diketahui, fee tidak bisa dicek terhadap cap');
     if (feeReq > maxFeePerGas)
       throw new Error('STOP harga gas ' + feeReq + ' melebihi maxFeePerGas approval ' + maxFeePerGas);
     const gasForFee = gasReq != null ? gasReq : maxGas;
+    // Worst case must fit maxTotalFee: the tx is sent with an explicit fee
+    // ceiling, so gasLimit x ceiling (not gasLimit x today's network price)
+    // is what the chain may charge. Checking only the network price let a
+    // cap-priced send exceed maxTotalFee.
+    if (gasForFee * maxFeePerGas > maxTotalFee)
+      throw new Error('STOP total fee terburuk ' + (gasForFee * maxFeePerGas) + ' (gas x maxFeePerGas) melebihi maxTotalFee approval ' + maxTotalFee);
     if (gasForFee * feeReq > maxTotalFee)
       throw new Error('STOP total fee maks ' + (gasForFee * feeReq) + ' melebihi maxTotalFee approval ' + maxTotalFee);
+    if (cc.tooDeep || cc.undecodable)
+      throw new Error('STOP multicall terlalu dalam / tidak bisa didecode (' + (cc.reason || 'nested wrapper') + '), ditolak walau allowDanger lengkap');
     if (cc.block) {
       const allowed = new Set([].concat(a.allowDanger || []).map(x => String(x).toLowerCase()));
       const missing = [...new Set(cc.dangers.map(d => d.selector))].filter(sel => !allowed.has(sel));
@@ -189,7 +218,11 @@ function checkTx(tx, chainId, origin) {
           ' butuh allowDanger lengkap di approval, kurang: ' + missing.join(','));
     }
   });
-  return { ap, value, cc, maxGas, maxFeePerGas, maxTotalFee, gasLimit: gasReq };
+  // feePerGas is the ONLY price callers may send: min(network, cap).
+  // Sending the cap itself would re-open the maxTotalFee hole above.
+  return { ap, value, cc, maxGas, maxFeePerGas, maxTotalFee,
+    gasLimit: gasReq != null ? gasReq : maxGas,
+    feePerGas: feeReq < maxFeePerGas ? feeReq : maxFeePerGas };
 }
 // --- origin allowlist: env AGENT_WALLET_ALLOWED_ORIGINS (comma) or
 //     $WALLET_APPROVAL_DIR/allowed-origins.txt (one per line, read per request).
@@ -201,6 +234,6 @@ function allowedOrigins() {
 }
 function originOk(origin) { return !origin || allowedOrigins().has(origin); }
 
-module.exports = { DIR, ensureDir, safeRead, claim, checkTyped, checkSign, checkSolana, checkTx, checkWcSession, typedSpenders, typedFields, typedDigest, originOk, allowedOrigins };
+module.exports = { DIR, ensureDir, safeRead, claim, checkTyped, checkSign, checkSolana, checkTx, checkWcSession, normalizeWcOrigin, typedSpenders, typedFields, typedDigest, originOk, allowedOrigins };
 if (require.main === module && process.argv[2] === 'typed-hash')
   console.log(typedDigest(JSON.parse(process.argv[3])));

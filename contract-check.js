@@ -1,7 +1,11 @@
 // Fast pre-sign check: selector, value, dangerous functions, including
 // danger wrapped inside multicall/aggregate batches. No network.
 // Returns every danger selector found (outer + nested); gate.js requires
-// allowDanger to list ALL of them.
+// allowDanger to list ALL of them. Nesting deeper than MAX_DEPTH, a wrapper
+// that cannot be decoded, or too many inner calls set tooDeep/undecodable:
+// gate.js rejects those outright (allowDanger cannot waive them), so a
+// danger hidden past the peek depth can never slip through as 'just a
+// multicall selector'.
 const DANGER = {
   '0x095ea7b3': 'approve token', '0xa22cb465': 'setApprovalForAll',
   '0x23b872dd': 'transferFrom', '0x42842e0e': 'safeTransferFrom',
@@ -14,25 +18,33 @@ const DANGER = {
   '0x82ad56cb': 'aggregate3((address,bool,bytes)[])', '0x174dea71': 'aggregate3Value((address,bool,uint256,bytes)[])',
 };
 const word = (hex, byteOff) => { const s = hex.slice(byteOff * 2, byteOff * 2 + 64); return s.length === 64 ? BigInt('0x' + s) : null; };
+// Return null on malformed/out-of-bounds encoding (never a partial list):
+// a wrapper we cannot fully decode is undecodable, not 'no inner danger'.
+function sliceBytes(hex, at, n) {
+  if (n == null || n > 1000000n || at < 0 || (at + 32 + Number(n)) * 2 > hex.length) return null;
+  return '0x' + hex.slice((at + 32) * 2, (at + 32 + Number(n)) * 2);
+}
 function decodeBytesArray(hex, headOff) {
-  const out = [], rel = word(hex, headOff); if (rel == null) return out;
-  const base = 4 + Number(rel), len = word(hex, base); if (len == null || len > 256n) return out;
+  const out = [], rel = word(hex, headOff); if (rel == null) return null;
+  const base = 4 + Number(rel), len = word(hex, base); if (len == null || len > 256n) return null;
   for (let i = 0; i < Number(len); i++) {
-    const off = word(hex, base + 32 + i * 32); if (off == null) continue;
-    const at = base + 32 + Number(off), n = word(hex, at); if (n == null || n > 1000000n) continue;
-    out.push('0x' + hex.slice((at + 32) * 2, (at + 32 + Number(n)) * 2));
+    const off = word(hex, base + 32 + i * 32); if (off == null) return null;
+    const at = base + 32 + Number(off), inner = sliceBytes(hex, at, word(hex, at));
+    if (inner == null) return null;
+    out.push(inner);
   }
   return out;
 }
 function decodeTupleBytesArray(hex, headOff, bytesField) {
-  const out = [], rel = word(hex, headOff); if (rel == null) return out;
-  const base = 4 + Number(rel), len = word(hex, base); if (len == null || len > 256n) return out;
+  const out = [], rel = word(hex, headOff); if (rel == null) return null;
+  const base = 4 + Number(rel), len = word(hex, base); if (len == null || len > 256n) return null;
   for (let i = 0; i < Number(len); i++) {
-    const off = word(hex, base + 32 + i * 32); if (off == null) continue;
+    const off = word(hex, base + 32 + i * 32); if (off == null) return null;
     const tuple = base + 32 + Number(off);
-    const boff = word(hex, tuple + bytesField * 32); if (boff == null) continue;
-    const at = tuple + Number(boff), n = word(hex, at); if (n == null || n > 1000000n) continue;
-    out.push('0x' + hex.slice((at + 32) * 2, (at + 32 + Number(n)) * 2));
+    const boff = word(hex, tuple + bytesField * 32); if (boff == null) return null;
+    const at = tuple + Number(boff), inner = sliceBytes(hex, at, word(hex, at));
+    if (inner == null) return null;
+    out.push(inner);
   }
   return out;
 }
@@ -45,18 +57,29 @@ function innerCalls(sel, hex) {
   if (sel === '0x174dea71') return decodeTupleBytesArray(hex, 4, 3);
   return [];
 }
-function collect(data, depth, out) {
+const WRAPPERS = new Set(['0xac9650d8', '0x5ae401dc', '0x252dba42', '0xbce38bd7', '0x82ad56cb', '0x174dea71']);
+const MAX_DEPTH = 8, MAX_CALLS = 512;
+function collect(data, depth, out, state) {
   const hex = String(data || '0x').replace(/^0x/, '').toLowerCase();
   const sel = '0x' + hex.slice(0, 8);
   if (DANGER[sel]) out.push({ selector: sel, name: DANGER[sel] });
-  if (depth < 3) for (const inner of innerCalls(sel, hex)) collect(inner, depth + 1, out);
+  if (!WRAPPERS.has(sel)) return sel;
+  if (depth >= MAX_DEPTH) { state.tooDeep = true; state.reason = 'multicall bersarang > ' + MAX_DEPTH + ' lapis'; return sel; }
+  const inners = innerCalls(sel, hex);
+  if (inners == null) { state.undecodable = true; state.reason = 'isi multicall/aggregate tidak bisa didecode penuh'; return sel; }
+  state.calls += inners.length;
+  if (state.calls > MAX_CALLS) { state.tooDeep = true; state.reason = 'inner call > ' + MAX_CALLS; return sel; }
+  for (const inner of inners) collect(inner, depth + 1, out, state);
   return sel;
 }
 function check(tx) {
-  const dangers = [], sel = collect(tx.data || '0x', 0, dangers);
+  const dangers = [], state = { calls: 0 };
+  const sel = collect(tx.data || '0x', 0, dangers, state);
   const value = BigInt(tx.value || 0);
   return { selector: sel, value: value.toString(), dangers,
-    danger: dangers.length ? dangers.map(d => d.name).join(', ') : null, block: dangers.length > 0 };
+    danger: dangers.length ? dangers.map(d => d.name).join(', ') : null,
+    block: dangers.length > 0 || !!state.tooDeep || !!state.undecodable,
+    tooDeep: !!state.tooDeep, undecodable: !!state.undecodable, reason: state.reason || null };
 }
 if (require.main === module) console.log(check({ data: process.argv[2] || '0x', value: process.argv[3] || 0 }));
-module.exports = { check, DANGER };
+module.exports = { check, DANGER, MAX_DEPTH, MAX_CALLS };
