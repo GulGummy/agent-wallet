@@ -1,7 +1,7 @@
 // MetaMask-like direct signer for agent wallet. Dry-run default.
 // Usage: node sign.js --chain ink --to 0x.. --data 0x.. [--value 0] [--send]
 // --send passes the same gate as signer/WalletConnect: one-time approve.json
-// {origin:'cli',chainId,to,data,value,maxGas,expiresAt} (see gate.js).
+// {origin:'cli',chainId,to,data,value,maxGas,maxFeePerGas,maxTotalFee,expiresAt}.
 // CLI flags alone (--approved/--allow-value) are NOT approval.
 const fs=require('fs');
 const gate=require('./gate');
@@ -26,8 +26,10 @@ const a={};process.argv.slice(2).forEach((v,i,arr)=>{if(v.startsWith('--'))a[v.s
  if(bal<value+cost)throw new Error('STOP saldo kurang untuk value+gas');
  if(!a.send){console.log('DRY-RUN saja. Kirim: buat approve.json origin cli (gate.js), lalu tambah --send');return;}
  const gasLimit=gas*12n/10n;
- gate.checkTx({to,data,value,gas:gasLimit},c.id,'cli'); // same gate: origin, chain, maxGas, danger
- const tx=await wallet.sendTransaction({to,data,value,gasLimit});
+ const netFee=fee.maxFeePerGas||fee.gasPrice||0n;
+ const g=gate.checkTx({to,data,value,gas:gasLimit,maxFeePerGas:netFee},c.id,'cli'); // origin, chain, maxGas, fee caps, danger
+ const feeFields=fee.maxFeePerGas?{maxFeePerGas:g.maxFeePerGas,maxPriorityFeePerGas:(fee.maxPriorityFeePerGas||0n)>g.maxFeePerGas?g.maxFeePerGas:(fee.maxPriorityFeePerGas||0n)}:{gasPrice:g.maxFeePerGas};
+ const tx=await wallet.sendTransaction({to,data,value,gasLimit,...feeFields});
  console.log('tx',tx.hash);
  const rc=await tx.wait();console.log('status',rc.status,'block',rc.blockNumber,'fee',ethers.formatEther(rc.gasUsed*rc.gasPrice),c.sym);
 })();

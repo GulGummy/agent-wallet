@@ -5,8 +5,12 @@
   (`AGENT_WALLET_ALLOWED_ORIGINS` or `allowed-origins.txt`); every signature
   and transaction needs a one-time approval file bound to the exact request
   and the requesting origin (typed-data: chain, verifyingContract, spender,
-  amounts, tokens, full-message hash; tx: to/data/value plus a maxGas cap;
+  amounts, tokens, full-message hash incl. type definitions; tx:
+  to/data/value plus maxGas, maxFeePerGas and maxTotalFee caps, and
+  allowDanger listing every dangerous selector incl. multicall-wrapped
+  ones;
   signatures: message hash) with a 15-minute expiry. WalletConnect sessions
-  are never auto-approved. See `gate.js` for formats. This applies to the
+  are never auto-approved. Approvals live in ~/.agent-wallet/approvals
+  (0700 dir, 0600 files, symlinks rejected). See `gate.js` for formats. This applies to the
   extension, WalletConnect, and the local CLIs (origin `cli`).
 - Review every signature request. Typed-data signatures can authorize token permits.

@@ -58,8 +58,15 @@ http.createServer(async (req, res) => {
         await provider.call({ from: base.address, to: tx.to, data: tx.data, value }); // simulate before claiming approval
         const est = await provider.estimateGas({ from: base.address, to: tx.to, data: tx.data, value });
         const gasLimit = tx.gas != null ? BigInt(tx.gas) : (tx.gasLimit != null ? BigInt(tx.gasLimit) : est * 12n / 10n);
-        gate.checkTx({ ...tx, gas: gasLimit }, chainId, origin || 'local'); // enforces maxGas cap
-        const sent = await wallet.sendTransaction({ to: tx.to, data: tx.data, value, gasLimit }); console.log('tx', sent.hash);
+        const fee = await provider.getFeeData();
+        const netFee = fee.maxFeePerGas || fee.gasPrice || 0n;
+        const g = gate.checkTx({ ...tx, gas: gasLimit, maxFeePerGas: netFee }, chainId, origin || 'local'); // maxGas + fee caps
+        // Explicit fee fields capped by approval: a fee spike / lying RPC
+        // after approval cannot raise the price above what was approved.
+        const feeFields = fee.maxFeePerGas
+          ? { maxFeePerGas: g.maxFeePerGas, maxPriorityFeePerGas: (fee.maxPriorityFeePerGas || 0n) > g.maxFeePerGas ? g.maxFeePerGas : (fee.maxPriorityFeePerGas || 0n) }
+          : { gasPrice: g.maxFeePerGas };
+        const sent = await wallet.sendTransaction({ to: tx.to, data: tx.data, value, gasLimit, ...feeFields }); console.log('tx', sent.hash);
         history.unshift({ time: new Date().toISOString(), chainId, to: tx.to, value: value.toString(), hash: sent.hash }); result = sent.hash;
       }
       else if (READONLY.has(method)) result = await provider.send(method, params);

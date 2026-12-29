@@ -1,11 +1,18 @@
 // Approval gates shared by signer-server.js, wc-signer.js and the CLIs
 // (sign.js, solana-signer.js). Every approval is a one-time JSON file in
-// WALLET_APPROVAL_DIR (default /tmp/wallet-direct), bound to the exact
+// WALLET_APPROVAL_DIR (default ~/.agent-wallet/approvals, mode 0700;
+// approval files must be regular, owner-owned, mode 0600, no symlinks),
+// bound to the exact
 // request AND the requesting origin, must carry expiresAt (epoch ms, max
 // 15 min ahead), and is claimed atomically by rename only after it
 // validates -- a mismatched request does not burn a legitimate approval.
 // Formats:
-//   approve.json        {origin,chainId,to,data,value,maxGas,expiresAt,allowDanger?}
+//   approve.json        {origin,chainId,to,data,value,maxGas,maxFeePerGas,
+//                        maxTotalFee,expiresAt,allowDanger?}
+//                        maxFeePerGas + maxTotalFee (wei) cap the gas PRICE
+//                        and total fee, not just gas units. allowDanger is a
+//                        selector or array of selectors (multicall wrappers
+//                        need every nested danger selector listed).
 //   approve-typed.json  {origin,chainId,verifyingContract,typedHash,spender?,
 //                        authorities?,amounts?,tokens?,expiresAt}
 //                       typedHash = gate.typedDigest(typedData) binds the
@@ -17,8 +24,26 @@
 //                       origin = proposer metadata url. No auto-approve.
 // Origin values: browser Origin header, WalletConnect peer url, 'cli' for
 // the local CLIs, 'local' for local tools without an Origin header.
-const fs = require('fs'), path = require('path'), crypto = require('crypto');
-const DIR = process.env.WALLET_APPROVAL_DIR || '/tmp/wallet-direct';
+const fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
+const DIR = process.env.WALLET_APPROVAL_DIR || path.join(os.homedir(), '.agent-wallet', 'approvals');
+// Approval dir must be private: not a symlink, owned by us, mode 0700.
+// A shared/world-readable dir would let other local users plant approvals.
+function ensureDir() {
+  fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(DIR);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new Error('STOP folder approval bukan direktori asli: ' + DIR);
+  if (process.getuid && st.uid !== process.getuid()) throw new Error('STOP folder approval bukan milik user ini: ' + DIR);
+  if (st.mode & 0o077) fs.chmodSync(DIR, 0o700);
+  return DIR;
+}
+function safeRead(name) { // regular, owner-owned, 0600, no symlink
+  ensureDir();
+  const src = path.join(DIR, name), st = fs.lstatSync(src);
+  if (st.isSymbolicLink() || !st.isFile()) throw new Error('STOP file approval bukan file asli: ' + name);
+  if (process.getuid && st.uid !== process.getuid()) throw new Error('STOP file approval bukan milik user ini: ' + name);
+  if (st.mode & 0o077) throw new Error('STOP file approval ' + name + ' harus chmod 600');
+  return fs.readFileSync(src, 'utf8');
+}
 const MAX_TTL = 15 * 60 * 1000;
 
 function parseApproval(raw, name) {
@@ -32,12 +57,12 @@ function parseApproval(raw, name) {
 function claim(name, validate) {
   const src = path.join(DIR, name);
   let raw;
-  try { raw = fs.readFileSync(src, 'utf8'); } catch { return null; }
+  try { raw = safeRead(name); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   validate(parseApproval(raw, name)); // throws without consuming
   const dst = src + '.claimed.' + crypto.randomBytes(4).toString('hex');
   try { fs.renameSync(src, dst); } catch { return null; } // raced: already claimed
   try {
-    const ap = parseApproval(fs.readFileSync(dst, 'utf8'), name);
+    const ap = parseApproval(fs.readFileSync(dst, 'utf8'), name); // claimed copy, same private dir
     validate(ap);
     return ap;
   } finally { try { fs.unlinkSync(dst); } catch {} }
@@ -64,7 +89,9 @@ function canonical(v) {
   return JSON.stringify(v);
 }
 function typedDigest(t) {
-  const body = canonical({ domain: t.domain || {}, primaryType: t.primaryType || '', message: t.message || {} });
+  // types included: the type table decides how the message is hashed, so
+  // swapping definitions must change the digest too.
+  const body = canonical({ domain: t.domain || {}, primaryType: t.primaryType || '', types: t.types || {}, message: t.message || {} });
   return crypto.createHash('sha256').update(body).digest('hex');
 }
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -132,8 +159,9 @@ function checkWcSession(origin) {
 function checkTx(tx, chainId, origin) {
   const value = BigInt(tx.value || '0x0');
   const gasReq = tx.gas != null ? BigInt(tx.gas) : (tx.gasLimit != null ? BigInt(tx.gasLimit) : null);
+  const feeReq = tx.maxFeePerGas != null ? BigInt(tx.maxFeePerGas) : (tx.gasPrice != null ? BigInt(tx.gasPrice) : null);
   const cc = require('./contract-check').check(tx);
-  let maxGas;
+  let maxGas, maxFeePerGas, maxTotalFee;
   const ap = need('approve.json', 'tx ' + tx.to + ' value ' + value + ' origin=' + origin, a => {
     checkOrigin(a, origin, 'tx');
     if (Number(a.chainId) !== Number(chainId)) throw new Error('STOP approval tx chainId wajib & harus cocok');
@@ -143,21 +171,36 @@ function checkTx(tx, chainId, origin) {
     if (maxGas <= 0n) throw new Error('STOP approval tx wajib maxGas > 0');
     if (gasReq != null && gasReq > maxGas)
       throw new Error('STOP gas diminta ' + gasReq + ' melebihi maxGas approval ' + maxGas);
-    if (cc.block && !eq(a.allowDanger, cc.selector))
-      throw new Error('STOP fungsi bahaya ' + cc.danger + ' (' + cc.selector + ') butuh allowDanger di approval');
+    maxFeePerGas = a.maxFeePerGas != null ? BigInt(a.maxFeePerGas) : 0n;
+    maxTotalFee = a.maxTotalFee != null ? BigInt(a.maxTotalFee) : 0n;
+    if (maxFeePerGas <= 0n || maxTotalFee <= 0n)
+      throw new Error('STOP approval tx wajib maxFeePerGas + maxTotalFee > 0 (cap harga & total fee, wei)');
+    if (feeReq == null) throw new Error('STOP harga gas jaringan tidak diketahui, fee tidak bisa dicek terhadap cap');
+    if (feeReq > maxFeePerGas)
+      throw new Error('STOP harga gas ' + feeReq + ' melebihi maxFeePerGas approval ' + maxFeePerGas);
+    const gasForFee = gasReq != null ? gasReq : maxGas;
+    if (gasForFee * feeReq > maxTotalFee)
+      throw new Error('STOP total fee maks ' + (gasForFee * feeReq) + ' melebihi maxTotalFee approval ' + maxTotalFee);
+    if (cc.block) {
+      const allowed = new Set([].concat(a.allowDanger || []).map(x => String(x).toLowerCase()));
+      const missing = [...new Set(cc.dangers.map(d => d.selector))].filter(sel => !allowed.has(sel));
+      if (missing.length)
+        throw new Error('STOP fungsi bahaya ' + cc.dangers.map(d => d.name + ' (' + d.selector + ')').join(', ') +
+          ' butuh allowDanger lengkap di approval, kurang: ' + missing.join(','));
+    }
   });
-  return { ap, value, cc, maxGas, gasLimit: gasReq };
+  return { ap, value, cc, maxGas, maxFeePerGas, maxTotalFee, gasLimit: gasReq };
 }
 // --- origin allowlist: env AGENT_WALLET_ALLOWED_ORIGINS (comma) or
 //     $WALLET_APPROVAL_DIR/allowed-origins.txt (one per line, read per request).
 //     No Origin header = local tool (curl), allowed. Browser origins must match exactly.
 function allowedOrigins() {
   const out = new Set((process.env.AGENT_WALLET_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
-  try { for (const l of fs.readFileSync(path.join(DIR, 'allowed-origins.txt'), 'utf8').split('\n')) if (l.trim()) out.add(l.trim()); } catch {}
+  try { for (const l of safeRead('allowed-origins.txt').split('\n')) if (l.trim()) out.add(l.trim()); } catch {}
   return out;
 }
 function originOk(origin) { return !origin || allowedOrigins().has(origin); }
 
-module.exports = { DIR, claim, checkTyped, checkSign, checkSolana, checkTx, checkWcSession, typedSpenders, typedFields, typedDigest, originOk, allowedOrigins };
+module.exports = { DIR, ensureDir, safeRead, claim, checkTyped, checkSign, checkSolana, checkTx, checkWcSession, typedSpenders, typedFields, typedDigest, originOk, allowedOrigins };
 if (require.main === module && process.argv[2] === 'typed-hash')
   console.log(typedDigest(JSON.parse(process.argv[3])));

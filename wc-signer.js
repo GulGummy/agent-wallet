@@ -15,7 +15,7 @@ const baseWallet=new ethers.Wallet(key);
 console.log('wallet',baseWallet.address);
 (async()=>{
  const uriPath=path.join(gate.DIR,'wc-uri.txt');
- const uri=fs.readFileSync(uriPath,'utf8').trim(); try{fs.unlinkSync(uriPath);}catch{} // URI sekali pakai
+ const uri=gate.safeRead('wc-uri.txt').trim(); try{fs.unlinkSync(uriPath);}catch{} // URI sekali pakai, file 0600 di folder privat
  const client=await SignClient.init({projectId:process.env.WALLETCONNECT_PROJECT_ID||'',metadata:{name:'Gula Agent Wallet',description:'Muse-held agent wallet',url:'https://muse.ai',icons:[]}});
  const METHODS=['personal_sign','eth_signTypedData_v4','eth_sendTransaction','eth_accounts','eth_requestAccounts','wallet_requestPermissions','wallet_getPermissions','wallet_switchEthereumChain','wallet_addEthereumChain'];
  const EVENTS=['accountsChanged','chainChanged'];
@@ -47,8 +47,10 @@ console.log('wallet',baseWallet.address);
      await provider.call({from:wallet.address,to:tx.to,data:tx.data,value});
      const est=await provider.estimateGas({from:wallet.address,to:tx.to,data:tx.data,value});
      const gasLimit=tx.gas!=null?BigInt(tx.gas):(tx.gasLimit!=null?BigInt(tx.gasLimit):est*12n/10n);
-     gate.checkTx({...tx,gas:gasLimit},cid,origin); // enforces maxGas cap
-     const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit});
+     const fee=await provider.getFeeData();const netFee=fee.maxFeePerGas||fee.gasPrice||0n;
+     const g=gate.checkTx({...tx,gas:gasLimit,maxFeePerGas:netFee},cid,origin); // maxGas + fee caps
+     const feeFields=fee.maxFeePerGas?{maxFeePerGas:g.maxFeePerGas,maxPriorityFeePerGas:(fee.maxPriorityFeePerGas||0n)>g.maxFeePerGas?g.maxFeePerGas:(fee.maxPriorityFeePerGas||0n)}:{gasPrice:g.maxFeePerGas};
+     const sent=await wallet.sendTransaction({to:tx.to,data:tx.data,value,gasLimit,...feeFields});
      console.log('tx sent',sent.hash);const rc=await sent.wait();console.log('tx status',rc.status);
      result=sent.hash;
    }

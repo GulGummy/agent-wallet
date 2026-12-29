@@ -5,3 +5,4 @@ node_modules/
 solana-keypair.json
 wc-uri.txt
 approve*.json
+*.claimed.*
