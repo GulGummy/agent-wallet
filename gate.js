@@ -31,6 +31,10 @@
 //                       of an allowlisted origin by a URI you paste yourself.
 // Origin values: browser Origin header, WalletConnect peer url, 'cli' for
 // the local CLIs, 'local' for local tools without an Origin header.
+// Absolute value cap: a tx value above AGENT_WALLET_MAX_VALUE_WEI (default
+// 0.05 native token) is rejected even with a matching approval. An approval
+// can bind a value exactly, but it cannot raise this policy ceiling; only
+// the operator restarting the signer with a different env value can.
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 const DIR = process.env.WALLET_APPROVAL_DIR || path.join(os.homedir(), '.agent-wallet', 'approvals');
 // Approval dir must be private: not a symlink, owned by us, mode 0700.
@@ -52,6 +56,12 @@ function safeRead(name) { // regular, owner-owned, 0600, no symlink
   return fs.readFileSync(src, 'utf8');
 }
 const MAX_TTL = 15 * 60 * 1000;
+const MAX_VALUE = (() => { try { const v = BigInt(process.env.AGENT_WALLET_MAX_VALUE_WEI || '50000000000000000'); return v > 0n ? v : 0n; } catch { return 0n; } })();
+function checkValueCap(value) {
+  if (MAX_VALUE <= 0n) throw new Error('STOP AGENT_WALLET_MAX_VALUE_WEI tidak valid, tx ditolak');
+  if (BigInt(value) > MAX_VALUE)
+    throw new Error('STOP value ' + value + ' melebihi cap nilai mutlak ' + MAX_VALUE + ' wei (AGENT_WALLET_MAX_VALUE_WEI)');
+}
 
 function parseApproval(raw, name) {
   const ap = JSON.parse(raw), now = Date.now();
@@ -179,6 +189,7 @@ function checkWcSession(url) {
 // --- transaction (+ contract-check danger binding, gas cap) ---
 function checkTx(tx, chainId, origin) {
   const value = BigInt(tx.value || '0x0');
+  checkValueCap(value); // policy ceiling first: approval cannot override it
   const gasReq = tx.gas != null ? BigInt(tx.gas) : (tx.gasLimit != null ? BigInt(tx.gasLimit) : null);
   const feeReq = tx.maxFeePerGas != null ? BigInt(tx.maxFeePerGas) : (tx.gasPrice != null ? BigInt(tx.gasPrice) : null);
   const cc = require('./contract-check').check(tx);
@@ -234,6 +245,6 @@ function allowedOrigins() {
 }
 function originOk(origin) { return !origin || allowedOrigins().has(origin); }
 
-module.exports = { DIR, ensureDir, safeRead, claim, checkTyped, checkSign, checkSolana, checkTx, checkWcSession, normalizeWcOrigin, typedSpenders, typedFields, typedDigest, originOk, allowedOrigins };
+module.exports = { DIR, MAX_VALUE, checkValueCap, ensureDir, safeRead, claim, checkTyped, checkSign, checkSolana, checkTx, checkWcSession, normalizeWcOrigin, typedSpenders, typedFields, typedDigest, originOk, allowedOrigins };
 if (require.main === module && process.argv[2] === 'typed-hash')
   console.log(typedDigest(JSON.parse(process.argv[3])));

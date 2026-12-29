@@ -1,8 +1,15 @@
 // Smoke + gate tests. No network, no real key (approval files in a temp dir).
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 process.chdir(__dirname);
-for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'solana-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js']) new Function(fs.readFileSync(f, 'utf8'));
-JSON.parse(fs.readFileSync('extension/manifest.json')); JSON.parse(fs.readFileSync('package.json'));
+for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'solana-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js', 'extension/popup.js']) new Function(fs.readFileSync(f, 'utf8'));
+const manifest = JSON.parse(fs.readFileSync('extension/manifest.json'));
+if (!(manifest.host_permissions || []).includes('http://127.0.0.1:8791/*')) throw new Error('manifest harus host_permissions signer');
+const popupHtml = fs.readFileSync('extension/popup.html', 'utf8');
+if (!popupHtml.includes('src="popup.js"') || /<script>(?!\s*<\/script>)/.test(popupHtml)) throw new Error('popup harus script eksternal (CSP MV3 blokir inline)');
+const signerSrc = fs.readFileSync('signer-server.js', 'utf8');
+if (!signerSrc.includes('MAX_BODY = 1024 * 1024') || !signerSrc.includes('413')) throw new Error('signer harus batas body 1MB + 413');
+const wcSrc = fs.readFileSync('wc-signer.js', 'utf8');
+if (wcSrc.includes('/home/') || wcSrc.includes('Gula Agent Wallet')) throw new Error('wc-signer tidak boleh path/nama pribadi'); JSON.parse(fs.readFileSync('package.json'));
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-gate-'));
 process.env.WALLET_APPROVAL_DIR = dir;
@@ -86,6 +93,14 @@ if (r.maxGas !== 200000n || r.maxFeePerGas !== 2000000000n || r.maxTotalFee !== 
 throws(() => gate.checkTx(approveTx, 57073, ORIGIN), 'tx approval sekali pakai');
 if (r.feePerGas !== 1000000000n) throw new Error('feePerGas kirim harus min(jaringan,cap)=1gwei, bukan cap 2gwei');
 if (r.gasLimit !== 100000n || r.gasLimit * r.feePerGas > r.maxTotalFee) throw new Error('gasLimit x feePerGas kirim harus <= maxTotalFee');
+// cap nilai mutlak: approval cocok pun tidak bisa melewati plafon kebijakan
+const bigTx = { ...approveTx, data: '0x', value: (gate.MAX_VALUE + 1n).toString() };
+put('approve.json', txAp({ data: '0x', value: bigTx.value, allowDanger: undefined }));
+throws(() => gate.checkTx(bigTx, 57073, ORIGIN), 'value di atas cap mutlak walau approval cocok');
+if (!exists('approve.json')) throw new Error('approval cap-nilai mismatch tidak boleh hangus');
+const capTx = { ...approveTx, data: '0x', value: gate.MAX_VALUE.toString() };
+put('approve.json', txAp({ data: '0x', value: capTx.value, allowDanger: undefined }));
+gate.checkTx(capTx, 57073, ORIGIN); // tepat di cap lolos
 // probe audit: gas 100k, jaringan 1gwei, cap 2gwei, maxTotalFee 1.5e14.
 // Dulu lolos (cek harga jaringan) padahal kirim cap = 2e14 > cap total.
 put('approve.json', txAp({ maxTotalFee: '150000000000000' }));

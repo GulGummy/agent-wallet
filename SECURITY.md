@@ -17,4 +17,7 @@
   sessions approved in the current process bound to that origin. Approvals live in ~/.agent-wallet/approvals
   (0700 dir, 0600 files, symlinks rejected). See `gate.js` for formats. This applies to the
   extension, WalletConnect, and the local CLIs (origin `cli`).
+- Absolute value cap: tx value above AGENT_WALLET_MAX_VALUE_WEI (default
+  0.05 native token) is rejected even with a matching approval.
+- Signer rejects request bodies over 1 MB (HTTP 413).
 - Review every signature request. Typed-data signatures can authorize token permits.

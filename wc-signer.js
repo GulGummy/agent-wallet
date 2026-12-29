@@ -4,7 +4,7 @@
 // terikat origin peer. Lihat gate.js untuk format approval.
 process.env.GLOBAL_AGENT_HTTPS_PROXY=process.env.https_proxy||process.env.HTTPS_PROXY||'';
 process.env.GLOBAL_AGENT_HTTP_PROXY=process.env.http_proxy||process.env.HTTP_PROXY||'';
-try{require('/home/hatch/workspace/tools/ammora/node_modules/global-agent').bootstrap();}catch(e){try{require('global-agent').bootstrap();}catch{}}
+try{require('global-agent').bootstrap();}catch{}
 const fs=require('fs'),path=require('path');
 const SignClient=require('@walletconnect/sign-client').default;
 const {ethers}=require('ethers');
@@ -16,7 +16,7 @@ console.log('wallet',baseWallet.address);
 (async()=>{
  const uriPath=path.join(gate.DIR,'wc-uri.txt');
  const uri=gate.safeRead('wc-uri.txt').trim(); try{fs.unlinkSync(uriPath);}catch{} // URI sekali pakai, file 0600 di folder privat
- const client=await SignClient.init({projectId:process.env.WALLETCONNECT_PROJECT_ID||'',metadata:{name:'Gula Agent Wallet',description:'Muse-held agent wallet',url:'https://muse.ai',icons:[]}});
+ const client=await SignClient.init({projectId:process.env.WALLETCONNECT_PROJECT_ID||'',metadata:{name:process.env.AGENT_WALLET_METADATA_NAME||'Agent Wallet',description:'Agent-held wallet with approval gates',url:process.env.AGENT_WALLET_METADATA_URL||'https://agent-wallet.local',icons:[]}});
  const approvedSessions=new Map(); // topic -> canonical origin, this process only
  const METHODS=['personal_sign','eth_signTypedData_v4','eth_sendTransaction','eth_accounts','eth_requestAccounts','wallet_requestPermissions','wallet_getPermissions','wallet_switchEthereumChain','wallet_addEthereumChain'];
  const EVENTS=['accountsChanged','chainChanged'];

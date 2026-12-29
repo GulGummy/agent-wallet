@@ -9,7 +9,7 @@ Wallet extension + local signer for an agent-held EVM wallet. Connect/sign/mint 
 - `proxy-relay.js` local proxy relay for headless Chromium
 - `mirror.js` mirror an injected-only dapp to localhost
 
-Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET_KEY_FILE` to your key file (never commit it), run signer-server, load extension unpacked.
+Setup: `npm ci` (lockfile pins exact versions), set `AGENT_WALLET_KEY_FILE` to your key file (never commit it), run signer-server, load extension unpacked.
 
 ## Tutorial (Bahasa Indonesia)
 1. `npm install`
@@ -27,6 +27,9 @@ Setup: `npm i ethers @walletconnect/sign-client global-agent`, set `AGENT_WALLET
 - WalletConnect: origin proposer (metadata, pengakuan sepihak) dikanonisasi ke origin https saja (http/kredensial/path ditolak/dibuang), wajib masuk allowlist yang sama, sesi hanya dilayani di proses yang menyetujuinya dan terikat origin itu. Tetap hanya pairing URI dari dapp yang benar-benar kamu buka.
 - Situs browser harus masuk allowlist origin: env `AGENT_WALLET_ALLOWED_ORIGINS=https://app.example` atau file `allowed-origins.txt` (0600) di folder approval (satu origin per baris). Tanpa itu signer menolak.
 - Solana: connect + signMessage tersedia, sign butuh approval `approve-solana.json`.
+- Cap nilai mutlak: value tx di atas `AGENT_WALLET_MAX_VALUE_WEI` (default 0.05 token native) ditolak walau approval cocok; approval tidak bisa menaikkan plafon ini, hanya operator yang restart signer dengan env berbeda.
+- Signer menolak body request di atas 1 MB (HTTP 413).
+- Popup extension: script eksternal `popup.js` (CSP Manifest V3 memblokir inline) + `host_permissions` ke signer. Origin popup `chrome-extension://<id>` harus ditambah ke allowlist agar alamat/riwayat terbaca; popup menampilkan origin itu bila ditolak.
 
 ## Mint status images (for Muse)
 MANDATORY: Muse MUST send these in chat, real time. Never skip:

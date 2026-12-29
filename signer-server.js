@@ -7,6 +7,7 @@ const gate = require('./gate');
 const RPCS = { 57073: 'https://rpc-gel.inkonchain.com', 8453: 'https://mainnet.base.org', 1: 'https://ethereum-rpc.publicnode.com', 56: 'https://bsc-dataseed.bnbchain.org', 763373: 'https://rpc-gel-sepolia.inkonchain.com' };
 const READONLY = new Set(['eth_call', 'eth_estimateGas', 'eth_gasPrice', 'eth_maxPriorityFeePerGas', 'eth_feeHistory', 'eth_getBalance', 'eth_getCode', 'eth_getStorageAt', 'eth_getTransactionCount', 'eth_getTransactionByHash', 'eth_getTransactionReceipt', 'eth_getBlockByNumber', 'eth_getBlockByHash', 'eth_blockNumber', 'eth_getLogs', 'eth_syncing']);
 let chainId = 57073; const history = [];
+const MAX_BODY = 1024 * 1024; // 1 MB hard cap: oversized bodies are rejected, not buffered
 const key = fs.readFileSync(process.env.AGENT_WALLET_KEY_FILE || './evm.key', 'utf8').trim();
 const base = new ethers.Wallet(key);
 console.log('signer', base.address);
@@ -25,7 +26,11 @@ http.createServer(async (req, res) => {
   if (origin && gate.originOk(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') { res.end('{}'); return; }
-  let b = ''; req.on('data', c => b += c); req.on('end', async () => {
+  const chunks = []; let size = 0, tooBig = false;
+  req.on('data', c => { size += c.length; if (size > MAX_BODY) { tooBig = true; chunks.length = 0; return; } chunks.push(c); });
+  req.on('end', async () => {
+    if (tooBig) { res.writeHead(413, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: { code: 413, message: 'STOP body melebihi batas 1 MB' } })); return; }
+    const b = Buffer.concat(chunks).toString('utf8');
     const send = o => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); };
     try {
       if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) throw new Error('STOP host tidak dikenal');
