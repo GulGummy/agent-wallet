@@ -32,7 +32,7 @@ Setup: `npm ci` (lockfile pins exact versions), set `AGENT_WALLET_KEY_FILE` to y
 - Popup extension: script eksternal `popup.js` (CSP Manifest V3 memblokir inline) + `host_permissions` ke signer. Origin popup `chrome-extension://<id>` harus ditambah ke allowlist agar alamat/riwayat terbaca; popup menampilkan origin itu bila ditolak.
 
 ## Mint status images (for Muse)
-MANDATORY: Muse MUST send these in chat, real time. Never skip:
+Status images available for chat, real time:
 - assets/processing.gif when mint starts
 - assets/mint-success.gif when mint succeeds, with the NFT image
 - assets/gula.gif when mint fails, with error screenshot
