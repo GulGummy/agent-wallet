@@ -1,9 +1,14 @@
 // Smoke + gate tests. No network, no real key (approval files in a temp dir).
 const fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
 process.chdir(__dirname);
-for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'solana-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js', 'extension/popup.js', 'validate.js', 'integration-test.js']) new Function(fs.readFileSync(f, 'utf8'));
+for (const f of ['sign.js', 'gate.js', 'contract-check.js', 'contract-deep.js', 'signer-server.js', 'wc-signer.js', 'solana-signer.js', 'proxy-relay.js', 'mirror.js', 'extension/inject.js', 'extension/content.js', 'extension/background.js', 'extension/popup.js', 'validate.js', 'integration-test.js']) new Function(fs.readFileSync(f, 'utf8'));
 const manifest = JSON.parse(fs.readFileSync('extension/manifest.json'));
 if (!(manifest.host_permissions || []).includes('http://127.0.0.1:8791/*')) throw new Error('manifest harus host_permissions signer');
+if (!manifest.background || manifest.background.service_worker !== 'background.js') throw new Error('manifest harus background relay');
+const bgSrc = fs.readFileSync('extension/background.js', 'utf8');
+if (!bgSrc.includes('sender.tab.url') || !bgSrc.includes('X-Agent-Wallet-Origin')) throw new Error('relay origin wajib dari sender.tab');
+const injectSrc = fs.readFileSync('extension/inject.js', 'utf8');
+if (injectSrc.includes('127.0.0.1:8791')) throw new Error('inject tidak boleh fetch signer langsung (CSP)');
 const popupHtml = fs.readFileSync('extension/popup.html', 'utf8');
 if (!popupHtml.includes('src="popup.js"') || /<script>(?!\s*<\/script>)/.test(popupHtml)) throw new Error('popup harus script eksternal (CSP MV3 blokir inline)');
 const signerSrc = fs.readFileSync('signer-server.js', 'utf8');

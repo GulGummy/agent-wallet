@@ -43,7 +43,8 @@ async function checkedProvider(chainId) {
 }
 
 http.createServer(async (req, res) => {
-  const origin = req.headers.origin;
+  const relayOrigin = req.headers['x-agent-wallet-origin'];
+  const origin = relayOrigin || req.headers.origin;
   const allowed = !!origin && gate.originOk(origin);
   const cors = validate.corsHeaders(origin, allowed, req.headers);
   if (cors) for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
