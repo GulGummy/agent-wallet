@@ -12,6 +12,15 @@
       ],
       "run_at": "document_start",
       "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
     }
   ],
   "action": {
@@ -20,5 +29,8 @@
   },
   "host_permissions": [
     "http://127.0.0.1:8791/*"
-  ]
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
 }
